@@ -1,5 +1,21 @@
 # Mate 40 Pro microphone-mute compatibility
 
+## Chinese interface in this fork
+
+The debug launcher label is now **SIM 中继 · 开发版** (formerly VSA Mate40 Dev),
+with an adaptive SIM-and-waveform icon. The package remains
+`io.github.sparkcyf.voicesipagent.fork`, so installing an update preserves settings.
+The Chinese interface has Overview, Connection, Device and Logs tabs, a pine-green
+light/dark theme, and localized dialer/notification text. Connection security and
+protocol controls are expandable; the existing SIP draft ViewModel retains edits
+when switching tabs. Raw diagnostic logs and protocol identifiers remain intact.
+
+This is a presentation change; it does not change call ownership, audio routing,
+microphone-mute compatibility or takeover behavior. The source build still needs
+its own real inbound/outbound call validation before replacing the diagnostic APK.
+Keep Shizuku installed. Remove obsolete official/diagnostic apps only after their
+takeover is disabled and the replacement has passed call testing.
+
 ## Why this option exists
 
 On a Kirin 9000 Mate 40 Pro (NOH-AN00), HarmonyOS 4.2 / Android API 31,
