@@ -1,0 +1,10 @@
+[Unit]
+Description=Check SIM Relay log rotation hourly
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

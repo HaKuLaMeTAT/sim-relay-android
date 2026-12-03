@@ -51,3 +51,24 @@ verify the displayed SIM number, two-way audio, and hangup.
 The SIP app must be used to place the call. Selecting a contact's normal iOS
 cellular-call action instead uses the iPhone's own carrier line. No per-contact
 server mapping or client number-rewriting rule is needed for the formats above.
+
+## Log retention
+
+The included logrotate configuration targets the dedicated SIM Relay installation
+under `/etc/sim-relay` and `/var/log/sim-relay`, running as `simrelay`.
+Install `logrotate.conf` as `/etc/sim-relay/logrotate.conf` (root-owned, mode 0644),
+and install `sim-relay-logrotate.service` and `sim-relay-logrotate.timer` under
+`/etc/systemd/system`. Ensure logrotate is installed and `/var/lib/logrotate` exists.
+Run `systemctl daemon-reload` and `systemctl enable --now sim-relay-logrotate.timer`.
+
+The timer checks hourly. Nonempty logs rotate daily, or when over 10 MiB at a
+check; this is not a hard size cap between checks. Each file keeps at most 14
+archives, with compression starting on the following rotation. Files remain mode
+0600 and owned by `simrelay`. The postrotate command reopens the logger without
+restarting Asterisk or interrupting calls. This does not change system journal
+retention or unrelated services' logs.
+
+Use `logrotate --debug --state /var/lib/logrotate/sim-relay.status
+/etc/sim-relay/logrotate.conf` to inspect the policy without changing files.
+Do not also install this configuration in `/etc/logrotate.d`: the dedicated timer
+owns its state and avoids overlapping schedules with the global logrotate job.

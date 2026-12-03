@@ -1,0 +1,11 @@
+[Unit]
+Description=Rotate SIM Relay Asterisk logs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/logrotate --state /var/lib/logrotate/sim-relay.status /etc/sim-relay/logrotate.conf
+Nice=19
+IOSchedulingClass=idle
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
