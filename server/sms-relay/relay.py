@@ -89,7 +89,7 @@ class Manager:
 
 def dispatch(config, db):
     contacts = subprocess.run(['/usr/sbin/asterisk','-C',config['asterisk_config'],'-rx','pjsip show contacts'],capture_output=True,text=True,timeout=5)
-    if not re.search(r'Contact:\s+'+re.escape(config['destination'])+r'/sip:', contacts.stdout):
+    if not re.search(r'Contact:\s+'+re.escape(config['destination'])+r'/sips?:', contacts.stdout):
         return  # retain while the client is unregistered
     rows = db.execute('SELECT id,sender,body,attempts FROM sms WHERE state="pending" AND next<=? ORDER BY received LIMIT 10',(time.time(),)).fetchall()
     if not rows:

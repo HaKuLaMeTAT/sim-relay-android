@@ -54,4 +54,13 @@ class QueueTests(unittest.TestCase):
         self.assertEqual((state,attempts),('pending',1))
         self.assertGreater(deadline,relay.time.time())
 
+    def test_secure_contact_is_eligible_for_dispatch(self):
+        relay.enqueue(self.db,'a'*64,self.sender,self.body,'1')
+        config={'destination':'iphone','asterisk_config':'test','domain':'example.test'}
+        with patch.object(relay.subprocess,'run',return_value=Mock(stdout='Contact: iphone/sips:iphone@127.0.0.1:5061')),patch.object(relay,'Manager') as manager:
+            manager.return_value.action.return_value={'Response':'Success'}
+            relay.dispatch(config,self.db)
+            manager.return_value.action.assert_called_once()
+        self.assertEqual(self.db.execute('SELECT state FROM sms').fetchone()[0],'submitted')
+
 if __name__=='__main__': unittest.main()
