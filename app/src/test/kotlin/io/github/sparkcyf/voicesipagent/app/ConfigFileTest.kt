@@ -11,7 +11,7 @@ import org.junit.Test
 
 class ConfigFileTest {
     private val full = GatewaySettings(
-        takeover = false, keepDefaultDialer = true, muteEarpiece = false,
+        takeover = false, keepDefaultDialer = true, muteEarpiece = false, muteMicrophone = false,
         server = "sip.example.org", port = 5061, sipTransport = "tls", srtp = "mandatory",
         tlsVerify = false, tlsCa = TEST_CERT_PEM,
         sipDebugLog = true, holdSipWhenNotReady = false, username = "android-gw", password = "test-secret",

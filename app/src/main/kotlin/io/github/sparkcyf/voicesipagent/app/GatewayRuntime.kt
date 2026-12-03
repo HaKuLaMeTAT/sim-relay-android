@@ -147,6 +147,7 @@ class GatewayRuntime private constructor(context: Context) {
         logger = { AppLog.i(it) },
         defaultSlot = { settings.defaultSimSlot },
         inboundExcluded = { settings.inboundExcludedSlots },
+        muteMicrophone = { settings.muteMicrophone },
     )
     /** [SipUserAgent] or [PjsipEndpoint], per [GatewaySettings.sipStack]. */
     private var sip: CallEndpoint? = null
@@ -953,7 +954,7 @@ class GatewayRuntime private constructor(context: Context) {
             _directMuteIncompatible.value = false
         }
         val platformOnly = old.copy(audioMethod = new.audioMethod, callAccess = new.callAccess,
-            muteEarpiece = new.muteEarpiece, sipDebugLog = new.sipDebugLog,
+            muteEarpiece = new.muteEarpiece, muteMicrophone = new.muteMicrophone, sipDebugLog = new.sipDebugLog,
             keepDefaultDialer = new.keepDefaultDialer, holdSipWhenNotReady = new.holdSipWhenNotReady,
             defaultSimSlot = new.defaultSimSlot, inboundExcludedSlots = new.inboundExcludedSlots) == new
         PjsipEndpoint.setVerboseLogging(new.sipDebugLog)
@@ -1084,7 +1085,7 @@ class GatewayRuntime private constructor(context: Context) {
             " sip=${if (h.sip.ready) "ready" else "down"} (${h.sip.detail}) stack=${settings.sipStack.id}" +
             " shizuku=${h.shizuku} audio_method=${settings.audioMethod}:${audioMethodName(settings.audioMethod)}" +
             " audioReady=${h.audioReady} tap=${if (audio.active) audio.backend else "idle"}" +
-            " earpiece_mute=${onOff(settings.muteEarpiece)} loopback=${onOff(h.loopbackTest)}" +
+            " microphone_mute=${onOff(settings.muteMicrophone)} earpiece_mute=${onOff(settings.muteEarpiece)} loopback=${onOff(h.loopbackTest)}" +
             " sims=${h.sims.joinToString(",").ifEmpty { "none" }} default_sim=${defaultSimLabel(h)}" +
             " inbound_off=${inboundOffLabel(settings)}" +
             " calls=${h.calls.summary}" + (if (h.settingsPending) " settingsPending" else "")
@@ -1102,7 +1103,7 @@ class GatewayRuntime private constructor(context: Context) {
             " password=${if (s.password.isEmpty()) "unset" else "set"} target=${s.inboundTarget.ifEmpty { "(user)" }}" +
             " prefixes=${s.allowedPrefixes.ifEmpty { "(any)" }}" +
             " audio_method=${s.audioMethod}:${audioMethodName(s.audioMethod)} call_access=${s.callAccess}" +
-            " earpiece_mute=${onOff(s.muteEarpiece)} hold_sip=${onOff(s.holdSipWhenNotReady)} sip_debug=${onOff(s.sipDebugLog)}" +
+            " microphone_mute=${onOff(s.muteMicrophone)} earpiece_mute=${onOff(s.muteEarpiece)} hold_sip=${onOff(s.holdSipWhenNotReady)} sip_debug=${onOff(s.sipDebugLog)}" +
             " default_sim=${DefaultSim.id(s.defaultSimSlot)} inbound_off=${inboundOffLabel(s)}" +
             (if (pendingSettings != null) " (applies after current calls end)" else "")
     }

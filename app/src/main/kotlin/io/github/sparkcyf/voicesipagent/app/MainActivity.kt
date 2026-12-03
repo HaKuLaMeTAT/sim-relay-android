@@ -145,11 +145,16 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
                 val unavailable = h.privileged != null &&
                     (h.privileged?.get(HealthKeys.LOCAL_SUPPRESSION) != true || !h.audioReady)
                 if (cur.muteEarpiece && unavailable)
-                    "Playback muting cannot be attempted with the current setup. The phone microphone remains muted during gateway calls. Changes apply to the next call."
+                    "Playback muting cannot be attempted with the current setup. Microphone muting is controlled separately below. Changes apply to the next call."
                 else if (cur.muteEarpiece && directMuteIncompatible)
                     "Muting stopped direct telephony audio on this phone, so it is skipped when that method is used. Turn this off and on again to retest."
                 else
-                    "When enabled, attempts to silence the earpiece or speaker. The phone microphone remains muted during gateway calls. Changes apply to the next call."
+                    "When enabled, attempts to silence the earpiece or speaker. Microphone muting is controlled separately below. Changes apply to the next call."
+            }
+            Toggle("Mute phone microphone during gateway calls",
+                pendingSettings?.muteMicrophone ?: cur.muteMicrophone,
+                { enabled -> rt.applySettings { it.copy(muteMicrophone = enabled) } }) {
+                "Leave enabled normally. On verified devices such as Mate 40 Pro, disabling this can restore injected audio. Test that nearby speech is not transmitted. Manual mute may still silence injected audio. Changes wait until calls end."
             }
             SimInboundToggles(cur.inboundExcludedSlots, h) { slot, on -> rt.setSimInbound(slot, on) }
             DefaultSimChoice(cur.defaultSimSlot, h) { rt.setDefaultSimSlot(it) }

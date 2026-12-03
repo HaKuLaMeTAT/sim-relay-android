@@ -48,6 +48,8 @@ class CellularEndpoint(
     private val defaultSlot: () -> Int = { DefaultSim.SYSTEM },
     /** Slots whose incoming calls stay with the phone app; read at each incoming call. */
     private val inboundExcluded: () -> Set<Int> = { emptySet() },
+    /** Disable only after verifying local microphone isolation on the target device. */
+    private val muteMicrophone: () -> Boolean = { true },
 ) : CallEndpoint {
     override val name = "cellular"
 
@@ -297,6 +299,12 @@ class CellularEndpoint(
     internal fun acquireMute(leg: CellularLeg): Boolean {
         if (!canTap(leg)) return false
         val svc = service ?: return false
+        // Some vendor audio paths also mute TELEPHONY_TX injection with global mic mute.
+        // Preserve the call ownership guard above and never undo a user-owned mute.
+        if (!muteMicrophone()) {
+            logger("microphone mute bypass enabled; local isolation requires device verification")
+            return true
+        }
         return mute.acquire(leg, svc)
     }
 

@@ -2,13 +2,16 @@
 
 [English](README.md)
 
+本分支新增：[Mate 40 Pro 麦克风静音兼容选项](docs/MATE40_AUDIO_COMPAT.md)。
+需要手动启用兼容配置，默认保留原项目的静音行为。
+
 把一台**未 root** 的 Android 11+ 手机变成单线 **蜂窝 ↔ SIP 网关**。手机以 SIP trunk 的方式注册到你的 PBX
 （Asterisk / FreePBX / IssabelPBX）：
 
 - **蜂窝来电 → SIP**：蜂窝来电会呼叫 PBX 上的一个 DID；SIP 侧有人接听后才接听蜂窝来电，主叫号码通过
   `P-Asserted-Identity` 传递。
 - **SIP 去电 → 蜂窝**：PBX 把呼叫送到 trunk，由手机经蜂窝网络拨出。
-- 通话音频通过直接电话路由或 Android 的通话重定向 API 截取和注入。桥接期间可静音本机通话输出，本机麦克风始终保持静音。
+- 通话音频通过直接电话路由或 Android 的通话重定向 API 截取和注入。桥接期间可静音本机通话输出，本机麦克风默认保持静音。
 
 特权操作（通话音频拦截、Telecom 伴侣覆盖、appops）通过以 shell 用户（uid 2000）运行的
 [Shizuku](https://shizuku.rikka.app/) 完成，**不需要 root**。项目依赖隐藏的系统 API，因此不会在 Google Play 上架。

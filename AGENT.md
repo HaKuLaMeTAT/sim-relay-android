@@ -273,6 +273,11 @@ Module dependencies: `:voice-api` ← `:sip`, `:gateway` (pure JVM, testable on 
 
 ### Takeover switch and handset muting
 
+- **Fork microphone workaround**: `muteMicrophone` defaults to true. Setting it false
+  bypasses global Telecom mic mute after `canTap` validation; it never forces a user mute off.
+  Runtime settings changes wait for active calls to finish. See `docs/MATE40_AUDIO_COMPAT.md`
+  for the diagnostic evidence and unverified routes. Do not equate frame counters with audible audio.
+
 - **Takeover is the primary control**: an explicit switch-on acquires the role when effective call access is
   default dialer. Switch-off disables companion integration and unregisters SIP before restoring the saved
   dialer, unless `keepDefaultDialer` is enabled. Independent role controls and the retention option live in

@@ -84,7 +84,7 @@ class AdbControlReceiver : BroadcastReceiver() {
             "default-sim" -> setOf("sim")
             "sim-inbound" -> setOf("slot", "on")
             "provision" -> setOf("server", "port", "transport", "srtp", "tls_verify", "tls_ca", "user", "password", "domain",
-                "target", "prefixes", "audio_method", "call_access", "hold_sip")
+                "target", "prefixes", "audio_method", "call_access", "hold_sip", "mute_microphone")
             "import", "export" -> setOf("path")
             else -> invalid("unknown op; see README adb control")
         }
@@ -167,6 +167,7 @@ class AdbControlReceiver : BroadcastReceiver() {
                 val audioMethod = intent.argument<Int>("audio_method")
                 val callAccess = intent.argument<Int>("call_access")
                 val holdSip = intent.argument<Boolean>("hold_sip")
+                val muteMicrophone = intent.argument<Boolean>("mute_microphone")
                 if (port != null && port !in 1..65535) invalid("port must be 1..65535")
                 if (audioMethod != null && audioMethod !in 0..2) invalid("audio_method must be 0|1|2")
                 if (callAccess != null && callAccess !in 0..2) invalid("call_access must be 0|1|2")
@@ -181,6 +182,7 @@ class AdbControlReceiver : BroadcastReceiver() {
                             allowedPrefixes = prefixes ?: cur.allowedPrefixes,
                             audioMethod = audioMethod ?: cur.audioMethod, callAccess = callAccess ?: cur.callAccess,
                             holdSipWhenNotReady = holdSip ?: cur.holdSipWhenNotReady,
+                            muteMicrophone = muteMicrophone ?: cur.muteMicrophone,
                         )
                     }
                     rt::settingsLine

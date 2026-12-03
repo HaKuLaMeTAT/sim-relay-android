@@ -43,6 +43,7 @@ class CellularOwnershipTest {
     private var opened: Handle? = null
     private var lost: ((String) -> Unit)? = null
     private var originalMute = false
+    private var muteMicrophone = true
     private val simAccount = mock(PhoneAccountHandle::class.java)
     private val sim1Account = mock(PhoneAccountHandle::class.java)
     private val unknownSlotAccount = mock(PhoneAccountHandle::class.java)
@@ -81,7 +82,7 @@ class CellularOwnershipTest {
             if (earlyLoss) onLost("socket died during open")
             if (openFailure) error("mode not settled")
             Handle(failHandleClose).also { opened = it }
-        }, {}, main, Executor { audioTasks += it }, sims, { defaultSlot }, { inboundExcluded })
+        }, {}, main, Executor { audioTasks += it }, sims, { defaultSlot }, { inboundExcluded }, { muteMicrophone })
         endpoint.setReadiness(true, "ready")
         endpoint.setIncomingCallHandler { leg = it as CellularLeg }
         CellularEndpoint.attachService(service)
@@ -404,6 +405,27 @@ class CellularOwnershipTest {
         assertEquals(HangupCause.FORBIDDEN, outgoing.endCause)
         verify(telecom, never()).placeCall(any(Uri::class.java), any(Bundle::class.java))
         assertFalse(endpoint.hasCalls)
+    }
+
+    @Test fun bypassOpensAudioWithoutChangingUserMuteEvenOnCleanup() {
+        muteMicrophone = false
+        originalMute = true
+        active(); open()
+        assertEquals(LegState.CONNECTED, leg.state)
+        assertEquals(1, openCount)
+        assertNotNull(leg.media)
+        state(call, Call.STATE_DISCONNECTED)
+        assertEquals(1, opened!!.closes)
+        verify(service, never()).setMuted(anyBoolean())
+    }
+
+    @Test fun bypassStillRejectsTapAfterAnotherCallAppears() {
+        muteMicrophone = false
+        active(); open()
+        endpoint.onCallAdded(service, makeCall(Call.STATE_RINGING))
+        assertFalse(endpoint.acquireMute(leg))
+        assertNull(leg.media)
+        verify(service, never()).setMuted(anyBoolean())
     }
 
     @Test fun disconnectingInvalidatesAudioBeforeDisconnected() {

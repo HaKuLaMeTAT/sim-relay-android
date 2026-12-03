@@ -205,6 +205,7 @@ object ConfigFile {
             choice("callAccess", { it.callAccess }, { copy(callAccess = it) },
                 mapOf(CallAccess.AUTO to "auto", CallAccess.COMPANION to "companion", CallAccess.DIALER to "dialer")),
             bool("muteEarpiece", { it.muteEarpiece }, { copy(muteEarpiece = it) }),
+            bool("muteMicrophone", { it.muteMicrophone }, { copy(muteMicrophone = it) }),
             bool("keepDefaultDialer", { it.keepDefaultDialer }, { copy(keepDefaultDialer = it) }),
         ),
     )

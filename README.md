@@ -2,6 +2,9 @@
 
 [中文说明](README.zh.md)
 
+Fork addition: [Mate 40 Pro microphone-mute compatibility](docs/MATE40_AUDIO_COMPAT.md).
+The workaround is opt-in; the default mute policy is unchanged.
+
 Turn an **unrooted** Android 11+ phone into a single-line **cellular ↔ SIP gateway**. The phone registers to your PBX
 (Asterisk / FreePBX / IssabelPBX) as a SIP trunk:
 
@@ -9,7 +12,7 @@ Turn an **unrooted** Android 11+ phone into a single-line **cellular ↔ SIP gat
   someone picks up on the SIP side, and the caller ID is passed in `P-Asserted-Identity`.
 - **SIP → cellular**: the PBX sends a call to the trunk and the phone places it on the cellular network.
 - Call audio is captured and injected through direct telephony routing or Android's call-redirection APIs.
-  Local call output can be muted while bridging; the handset microphone stays muted.
+  Local call output can be muted while bridging; the handset microphone is muted by default.
 
 Privileged operations (call-audio interception, the Telecom companion override, appops) are performed through
 [Shizuku](https://shizuku.rikka.app/) running as the shell user (uid 2000) — **no root required**. This relies on

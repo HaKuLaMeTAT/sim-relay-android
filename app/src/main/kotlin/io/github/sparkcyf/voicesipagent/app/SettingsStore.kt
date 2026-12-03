@@ -23,6 +23,8 @@ data class GatewaySettings(
     val keepDefaultDialer: Boolean = false,
     /** Mute local call output while bridged. Telecom manages microphone mute independently. */
     val muteEarpiece: Boolean = true,
+    /** Global Telecom microphone mute; disable only for a verified vendor audio workaround. */
+    val muteMicrophone: Boolean = true,
     val server: String = "",
     val port: Int = 5060,
     /** udp | tcp | tls; the built-in stack only supports udp. */
@@ -58,7 +60,7 @@ data class GatewaySettings(
     val sipConfigured: Boolean get() = server.isNotBlank() && username.isNotBlank() && password.isNotEmpty()
 
     override fun toString() =
-        "GatewaySettings(takeover=$takeover muteEarpiece=$muteEarpiece stack=$sipStack server=$server:$port/$sipTransport srtp=$srtp tlsVerify=$tlsVerify tlsCa=${TlsCertificates.label(tlsCa)} holdSip=$holdSipWhenNotReady user=$username target=$inboundTarget)"
+        "GatewaySettings(takeover=$takeover muteEarpiece=$muteEarpiece muteMicrophone=$muteMicrophone stack=$sipStack server=$server:$port/$sipTransport srtp=$srtp tlsVerify=$tlsVerify tlsCa=${TlsCertificates.label(tlsCa)} holdSip=$holdSipWhenNotReady user=$username target=$inboundTarget)"
 }
 
 enum class SipStack(val id: String) {
@@ -82,6 +84,7 @@ class SettingsStore(context: Context) {
         takeover = prefs.getBoolean("takeover", true),
         keepDefaultDialer = prefs.getBoolean("keep_default_dialer", false),
         muteEarpiece = prefs.getBoolean("mute_earpiece", true),
+        muteMicrophone = prefs.getBoolean("mute_microphone", true),
         server = prefs.getString("server", "")!!,
         port = prefs.getInt("port", 5060),
         sipTransport = prefs.getString("sip_transport", "udp")!!,
@@ -110,6 +113,7 @@ class SettingsStore(context: Context) {
             .putBoolean("takeover", s.takeover)
             .putBoolean("keep_default_dialer", s.keepDefaultDialer)
             .putBoolean("mute_earpiece", s.muteEarpiece)
+            .putBoolean("mute_microphone", s.muteMicrophone)
             .putString("server", s.server.trim())
             .putInt("port", s.port)
             .putString("sip_transport", s.sipTransport.trim().lowercase())
