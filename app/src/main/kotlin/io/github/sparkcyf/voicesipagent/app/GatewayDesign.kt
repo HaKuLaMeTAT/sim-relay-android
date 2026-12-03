@@ -18,6 +18,14 @@ private val Pine = Color(0xFF126653)
 private val Ink = Color(0xFF152F29)
 private val Paper = Color(0xFFF5F4EF)
 
+internal enum class GatewayPage(val label: String, val title: String, val detail: String, val icon: Int) {
+    OVERVIEW("总览", "SIM 中继", "电话与短信，随时掌握", R.drawable.ic_nav_home),
+    MESSAGES("短信", "短信中继", "查看接收记录与提交状态", R.drawable.ic_nav_message),
+    CONNECTION("连接", "连接设置", "管理 SIP 账号与服务器", R.drawable.ic_nav_link),
+    DEVICE("设备", "设备与音频", "管理备用卡与兼容配置", R.drawable.ic_nav_device),
+    LOGS("日志", "运行日志", "连接事件与排障信息", R.drawable.ic_nav_log),
+}
+
 @Composable
 internal fun GatewayTheme(content: @Composable () -> Unit) {
     val colors = if (isSystemInDarkTheme()) darkColorScheme(
@@ -44,34 +52,27 @@ internal fun GatewayTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun GatewayNavigation(selected: Int, onSelect: (Int) -> Unit) {
-    val names = listOf("总览", "连接", "设备", "日志")
-    val icons = listOf(R.drawable.ic_nav_home, R.drawable.ic_nav_link, R.drawable.ic_nav_device, R.drawable.ic_nav_log)
+internal fun GatewayNavigation(selected: GatewayPage, onSelect: (GatewayPage) -> Unit) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-        names.forEachIndexed { index, label ->
-            NavigationBarItem(selected = selected == index, onClick = { onSelect(index) },
-                icon = { Icon(painterResource(icons[index]), contentDescription = null, modifier = Modifier.size(22.dp)) },
-                label = { Text(label, fontWeight = if (selected == index) FontWeight.Bold else FontWeight.Normal) })
+        GatewayPage.entries.forEach { page ->
+            NavigationBarItem(selected = selected == page, onClick = { onSelect(page) },
+                icon = { Icon(painterResource(page.icon), contentDescription = null, modifier = Modifier.size(22.dp)) },
+                label = { Text(page.label, fontWeight = if (selected == page) FontWeight.Bold else FontWeight.Normal) })
         }
     }
 }
 
 @Composable
-internal fun GatewayHeading(page: Int) {
-    val title = listOf("SIM 中继", "连接设置", "设备与音频", "运行日志")[page]
-    val detail = listOf("让家中的号码，随身同行", "管理 SIP 账号与服务器", "保持通话路径清晰、可控", "查看连接事件与排障信息")[page]
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun GatewayHeading(page: GatewayPage) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("VSA  /  MATE 40", color = MaterialTheme.colorScheme.primary,
-                fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Spacer(Modifier.height(7.dp))
-            Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(page.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(page.detail, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
         }
-        Box(Modifier.size(54.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(18.dp)),
+        Box(Modifier.size(42.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_gateway), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+            Icon(painterResource(R.drawable.ic_gateway), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
         }
     }
 }
@@ -81,25 +82,25 @@ internal fun GatewayOverview(h: HealthState, enabled: Boolean, onToggle: (Boolea
     val connected = enabled && h.cellularReady && h.sip.ready && !h.loopbackTest
     Card(colors = CardDefaults.cardColors(containerColor = Ink, contentColor = Color(0xFFF2F7F0)),
         shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("电话网关", color = Color(0xFFADD1BC), modifier = Modifier.weight(1f))
                 Text(if (connected) "● 已就绪" else if (enabled) "● 待连接" else "○ 已暂停",
                     color = if (connected) Color(0xFFA9E0BF) else Color(0xFFEAD4A3), fontSize = 12.sp)
             }
-            Text(if (h.session != null) "通话进行中" else if (connected) "备用号码，已连接" else if (enabled) "正在准备通话" else "随时连接你的号码",
-                fontSize = 25.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold)
-            Text(if (enabled) "蜂窝电话  ⇄  SIP 网络" else "开启接管后，将备用卡电话接入 SIP 网络。",
+            Text(if (h.session != null) "通话进行中" else if (connected) "电话中继已就绪" else if (enabled) "正在准备通话" else "电话中继已暂停",
+                fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+            Text(if (enabled) "蜂窝电话  ⇄  SIP 网络" else "开启后恢复电话与已启用的短信转发。",
                 color = Color(0xFFBDD0C3), style = MaterialTheme.typography.bodyMedium)
             HorizontalDivider(color = Color(0xFF3A5348))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("接管备用卡通话", fontWeight = FontWeight.SemiBold)
+                    Text("运行网关", fontWeight = FontWeight.SemiBold)
                     Text(when {
                         h.takeoverOffPending || h.takeoverOnPending -> "当前通话结束后生效"
                         h.loopbackTest -> "当前为回声测试模式"
-                        enabled -> "由网关处理来电与去电"
-                        else -> "由手机原有电话应用处理"
+                        enabled -> "关闭会暂停电话与短信转发"
+                        else -> "电话由本机处理；已启用的短信仅暂存"
                     }, fontSize = 12.sp, color = Color(0xFFBDD0C3))
                 }
                 Switch(checked = enabled, onCheckedChange = onToggle,

@@ -120,3 +120,19 @@ Source-port validation: `:telephony:testDebugUnitTest :sip:test :gateway:test`,
 passed (260 tests in total, zero failures). This includes the configuration
 round-trip with microphone mute disabled. Native bindings are generated from
 upstream release sources; source-built device behavior still needs its own retest.
+
+### Gateway UI closeout (sms2)
+
+The sms2 build adds a dedicated SMS tab and a home summary for local pending
+messages and the latest received timestamp. Server acceptance is explicitly
+distinguished from iPhone delivery or read status; message bodies are collapsed
+by default. The gateway switch explains that pausing also suspends SMS forwarding,
+while SMS capture remains enabled independently and queues messages locally.
+
+Audio mute controls and echo diagnostics are collapsed on the device page.
+The Mate 40 compatibility hint compares the current direct-audio and mute settings
+with the previously verified combination; it is not an automatic audio-isolation
+measurement. Displayed card numbers start at 1; stored slot IDs and SIP headers
+remain zero-based. No audio-routing or SIP/SMS transport implementation changes
+are included. Existing app unit tests (99) and the debug build passed, followed by
+on-device navigation, message expansion and permission/registration checks.

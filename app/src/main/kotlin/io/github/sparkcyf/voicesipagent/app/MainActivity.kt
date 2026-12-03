@@ -91,7 +91,7 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
     val directMuteIncompatible by rt.directMuteIncompatible.collectAsState()
     val pendingSettings by rt.pendingSettingsFlow.collectAsState()
     val log by AppLog.tail.collectAsState()
-    var page by rememberSaveable { mutableStateOf(0) }
+    var page by rememberSaveable { mutableStateOf(GatewayPage.OVERVIEW) }
     Scaffold(bottomBar = { GatewayNavigation(page) { page = it } }) { pagePadding ->
     Column(
         modifier.padding(pagePadding).fillMaxSize()
@@ -100,9 +100,16 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
     ) {
         val cur by rt.settingsFlow.collectAsState()
         GatewayHeading(page)
-        if (page == 0) GatewayOverview(h, cur.takeover, setTakeover)
-        if (page == 2) Section("通话接管") {
-            Toggle("接管备用卡通话", cur.takeover, setTakeover) {
+        if (page == GatewayPage.OVERVIEW) {
+            GatewayOverview(h, cur.takeover, setTakeover)
+            SmsOverview(rt) { page = GatewayPage.MESSAGES }
+            if (h.loopbackTest) {
+                Text("回声测试已开启，来电不会转到 iPhone。", color = MaterialTheme.colorScheme.error)
+                OutlinedButton(onClick = { rt.setLoopbackTest(false) }) { Text("关闭回声测试") }
+            }
+        }
+        if (page == GatewayPage.DEVICE) Section("通话接管") {
+            Toggle("运行电话与短信网关", cur.takeover, setTakeover) {
                 when {
                     h.takeoverOffPending -> "当前通话结束后关闭"
                     h.takeoverOnPending -> "当前通话结束后开启"
@@ -142,20 +149,33 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
                 OutlinedButton(onClick = chooseDialer, enabled = !h.dialerChangeRunning) { Text("前往系统选择电话应用") }
             }
             if (h.dialerChangePending) OutlinedButton(onClick = cancelDialer) { Text("取消切换") }
-            Toggle("静音华为本机听筒与扬声器", cur.muteEarpiece, { rt.setMuteEarpiece(it) }) {
-                val unavailable = h.privileged != null &&
-                    (h.privileged?.get(HealthKeys.LOCAL_SUPPRESSION) != true || !h.audioReady)
-                if (cur.muteEarpiece && unavailable)
-                    "当前环境无法静音本机播放。麦克风由下方开关单独控制；修改在下一通电话生效。"
-                else if (cur.muteEarpiece && directMuteIncompatible)
-                    "此前静音导致音频采集停止，直通模式已跳过此操作。关闭后重新开启可再次测试。"
-                else
-                    "尝试关闭本机通话播放，不影响下方的麦克风开关。下一通电话生效。"
+            Text("暂停网关会同时暂停电话和短信转发；已启用的短信仍会暂存，恢复后继续提交。",
+                style = MaterialTheme.typography.bodySmall)
+            val audioMatches = cur.audioMethod == AudioMethod.LEGACY && !cur.muteMicrophone && !cur.muteEarpiece
+            Text("Mate 40 Pro 兼容音频", style = MaterialTheme.typography.titleMedium)
+            Text(if (audioMatches) "正在使用已验证的直通音频参数。日常无需修改静音开关。"
+                else "音频参数与已验证配置不同，修改后请复测双向声音及环境声隔离。",
+                style = MaterialTheme.typography.bodySmall)
+            var audioExpanded by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { audioExpanded = !audioExpanded }) {
+                Text(if (audioExpanded) "收起音频开关" else "高级音频开关")
             }
-            Toggle("通话时静音手机麦克风",
-                pendingSettings?.muteMicrophone ?: cur.muteMicrophone,
-                { enabled -> rt.applySettings { it.copy(muteMicrophone = enabled) } }) {
-                "通常保持开启。Mate 40 Pro 的兼容配置需关闭此项以恢复远端语音，并验证本机环境声不会传入。手动静音仍可能切断语音；修改等待通话结束后生效。"
+            if (audioExpanded) {
+                Toggle("静音华为本机听筒与扬声器", cur.muteEarpiece, { rt.setMuteEarpiece(it) }) {
+                    val unavailable = h.privileged != null &&
+                        (h.privileged?.get(HealthKeys.LOCAL_SUPPRESSION) != true || !h.audioReady)
+                    if (cur.muteEarpiece && unavailable)
+                        "当前环境无法静音本机播放。麦克风由下方开关单独控制；修改在下一通电话生效。"
+                    else if (cur.muteEarpiece && directMuteIncompatible)
+                        "此前静音导致音频采集停止，直通模式已跳过此操作。关闭后重新开启可再次测试。"
+                    else
+                        "尝试关闭本机通话播放，不影响下方的麦克风开关。下一通电话生效。"
+                }
+                Toggle("通话时静音手机麦克风",
+                    pendingSettings?.muteMicrophone ?: cur.muteMicrophone,
+                    { enabled -> rt.applySettings { it.copy(muteMicrophone = enabled) } }) {
+                    "Mate 40 Pro 请保持关闭；开启系统麦克风静音可能同时切断中继语音。环境声隔离由音频路径实现，不能仅凭此开关判断。修改在通话结束后生效。"
+                }
             }
             SimInboundToggles(cur.inboundExcludedSlots, h) { slot, on -> rt.setSimInbound(slot, on) }
             DefaultSimChoice(cur.defaultSimSlot, h) { rt.setDefaultSimSlot(it) }
@@ -163,7 +183,7 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
                 Text("配置将在当前通话结束后生效", style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (page == 0) Section("连接状态") {
+        if (page == GatewayPage.OVERVIEW) Section("连接状态") {
             val p = h.privileged
             val actionsEnabled = h.gatewayRunning && cur.takeover && !h.dialerChangeRunning
             Text(when {
@@ -172,12 +192,12 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
                 else -> "接管关闭时，状态检查暂停。"
             }, style = MaterialTheme.typography.bodySmall)
             Check("Shizuku", h.shizuku == ShizukuConnector.State.CONNECTED,
-                if (h.takeover) "${h.shizuku} ${h.shizukuDetail}" else "接管关闭，服务已暂停")
+                if (h.takeover) shizukuStatus(h.shizuku) else "接管关闭，服务已暂停")
             Check("通话音频权限", h.audioReady)
             Check("后台电池优化豁免", p?.get(HealthKeys.DOZE_ALLOWLISTED) == true)
             Check("SIP 注册", h.sip.ready,
                 if (h.takeover) uiStatus(h.sip.detail) else "接管关闭，服务已暂停")
-            Text("SIM 卡槽：" + h.sims.joinToString { "${it.slot} ${it.carrier}" }.ifEmpty { "无" },
+            Text("备用卡：" + h.sims.joinToString { "卡 ${it.slot + 1} · ${it.carrier}" }.ifEmpty { "无" },
                 style = MaterialTheme.typography.bodySmall)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -193,8 +213,8 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
                     enabled = actionsEnabled && cur.sipConfigured) { Text("重新连接 SIP") }
             }
         }
-        if (page == 2) SmsSection(rt)
-        if (page == 0) Section("当前通话") {
+        if (page == GatewayPage.MESSAGES) SmsSection(rt)
+        if (page == GatewayPage.OVERVIEW && (h.calls.count > 0 || h.session != null || callAudio.active || callAudio.restorationPending)) Section("当前通话") {
             Text(uiStatus(h.calls.summary))
             Text(h.session ?: "暂无进行中的会话")
             if (callAudio.active) {
@@ -229,19 +249,22 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Toggle("来电回声测试", h.loopbackTest, { rt.setLoopbackTest(it) }) {
-                "开启后，来电会自动接听并回放对方语音，不再呼叫 SIP 端。修改在当前通话结束后生效。"
-            }
-            if (h.loopbackTest) {
-                Text("回声测试已开启", style = MaterialTheme.typography.titleSmall)
-                Button(onClick = { rt.setLoopbackTest(false) }) { Text("关闭回声测试") }
-            }
+
         }
-        if (page == 1) SettingsSection(rt, editor)
-        if (page == 2) ConfigFileSection(rt)
+        if (page == GatewayPage.CONNECTION) SettingsSection(rt, editor)
+        if (page == GatewayPage.DEVICE) ConfigFileSection(rt)
         var advanced by rememberSaveable { mutableStateOf(false) }
-        if (page == 2) OutlinedButton(onClick = { advanced = !advanced }) { Text(if (advanced) "收起高级设置" else "高级设置") }
-        if (page == 2 && advanced) {
+        if (page == GatewayPage.DEVICE) OutlinedButton(onClick = { advanced = !advanced }) { Text(if (advanced) "收起高级设置" else "高级设置") }
+        if (page == GatewayPage.DEVICE && advanced) {
+            Section("通话诊断") {
+                Toggle("来电回声测试", h.loopbackTest, { rt.setLoopbackTest(it) }) {
+                    "开启后，来电会自动接听并回放对方语音，不再呼叫 SIP 端。修改在当前通话结束后生效。"
+                }
+                if (h.loopbackTest) {
+                    Text("回声测试已开启", style = MaterialTheme.typography.titleSmall)
+                    Button(onClick = { rt.setLoopbackTest(false) }) { Text("关闭回声测试") }
+                }
+            }
             Section("系统与音频路由") {
                 val preferredCallAccess = pendingSettings?.callAccess ?: cur.callAccess
                 Choice("通话权限", listOf(CallAccess.AUTO, CallAccess.COMPANION, CallAccess.DIALER), preferredCallAccess,
@@ -303,7 +326,7 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
                 Text("权限与帧计数不能证明远端可听见声音，请通过实际双向通话验证。")
             }
         }
-        if (page == 3) Section("事件日志") {
+        if (page == GatewayPage.LOGS) Section("事件日志") {
             Text(log.takeLast(60).reversed().joinToString("\n"), fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp, lineHeight = 14.sp)
         }
@@ -494,7 +517,7 @@ private fun SimInboundToggles(excluded: Set<Int>, h: HealthState, onChange: (Int
     val slots = (h.sims.map { it.slot } + excluded).distinct().sorted()
     slots.forEach { slot ->
         val carrier = h.sims.firstOrNull { it.slot == slot }?.carrier ?: "没有可用 SIM 卡"
-        Toggle("接管 SIM $slot 的来电", slot !in excluded, { onChange(slot, it) }) {
+        Toggle("接管卡 ${slot + 1} 的来电", slot !in excluded, { onChange(slot, it) }) {
             if (slot in excluded) "$carrier：来电由本机处理" else "$carrier：来电转接至 SIP 网络"
         }
     }
@@ -504,13 +527,13 @@ private fun SimInboundToggles(excluded: Set<Int>, h: HealthState, onChange: (Int
 private fun DefaultSimChoice(selected: Int, h: HealthState, onSelect: (Int) -> Unit) {
     val slots = (h.sims.map { it.slot } + listOfNotNull(selected.takeIf { it >= 0 })).distinct().sorted()
     Choice("默认外拨 SIM 卡", listOf(DefaultSim.SYSTEM) + slots + DefaultSim.REFUSE, selected,
-        { when (it) { DefaultSim.SYSTEM -> "跟随系统"; DefaultSim.REFUSE -> "拒绝外拨"; else -> "SIM $it" } }, onSelect = onSelect)
+        { when (it) { DefaultSim.SYSTEM -> "跟随系统"; DefaultSim.REFUSE -> "拒绝外拨"; else -> "卡 ${it + 1}" } }, onSelect = onSelect)
     val carrier = h.sims.firstOrNull { it.slot == selected }?.carrier
     Text(when (selected) {
         DefaultSim.SYSTEM -> "使用系统默认通话卡（当前：" +
-            (h.systemSimSlot?.let { s -> "SIM $s ${h.sims.firstOrNull { it.slot == s }?.carrier.orEmpty()}".trim() } ?: "每次询问") + ")."
+            (h.systemSimSlot?.let { s -> "卡 ${s + 1} ${h.sims.firstOrNull { it.slot == s }?.carrier.orEmpty()}".trim() } ?: "每次询问") + ")."
         DefaultSim.REFUSE -> "服务器必须通过 X-VSA-SIMSLOT 明确指定 SIM 卡。"
-        else -> "固定使用 SIM $selected${carrier?.let { "（$it）" } ?: ""}；卡槽无可用 SIM 时拒绝外拨。"
+        else -> "固定使用卡 ${selected + 1}${carrier?.let { "（$it）" } ?: ""}；卡槽无可用 SIM 时拒绝外拨。"
     } + " 下一通电话生效。", style = MaterialTheme.typography.bodySmall)
     h.simWarning?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }
@@ -588,6 +611,42 @@ private fun Check(label: String, ok: Boolean, detail: String = "") {
 }
 
 
+private fun shizukuStatus(state: ShizukuConnector.State): String = when (state) {
+    ShizukuConnector.State.CONNECTED -> "已连接"
+    ShizukuConnector.State.PERMISSION_REQUIRED -> "等待授权"
+    ShizukuConnector.State.PERMISSION_DENIED -> "未获授权"
+    else -> "未连接，请检查 Shizuku"
+}
+
+private fun smsTime(timestamp: Long): String = java.text.DateFormat.getDateTimeInstance(
+    java.text.DateFormat.SHORT, java.text.DateFormat.SHORT
+).format(java.util.Date(timestamp))
+
+@Composable
+private fun SmsOverview(rt: GatewayRuntime, onOpen: () -> Unit) {
+    val enabled by rt.smsEnabled.collectAsState()
+    val pending by rt.smsPending.collectAsState()
+    val recent by rt.smsRecent.collectAsState()
+    val error by rt.smsError.collectAsState()
+    val health by rt.health.collectAsState()
+    val permission = LocalContext.current.checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(Unit) { rt.refreshSms() }
+    Section("短信中继") {
+        Text(when {
+            !enabled -> "短信转发已关闭"
+            !permission -> "需要接收短信权限"
+            error.isNotEmpty() -> "短信转发需要处理"
+            !health.takeover || !health.sip.ready -> "短信暂存中，等待网关连接"
+            pending > 0 -> "有短信等待提交"
+            else -> "短信接收转发已开启"
+        }, style = MaterialTheme.typography.titleMedium)
+        Text("待提交 $pending 条 · 仅接收，不远程发送", style = MaterialTheme.typography.bodySmall)
+        Text(recent.maxByOrNull { it.received }?.let { "最近接收：${smsTime(it.received)}" }
+            ?: "启用后尚无接收记录", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = onOpen) { Text("查看短信记录与设置") }
+    }
+}
+
 @Composable
 private fun SmsSection(rt: GatewayRuntime) {
     val context = LocalContext.current
@@ -597,25 +656,51 @@ private fun SmsSection(rt: GatewayRuntime) {
     val pending by rt.smsPending.collectAsState()
     val error by rt.smsError.collectAsState()
     var target by remember(savedTarget) { mutableStateOf(savedTarget) }
+    var settingsExpanded by rememberSaveable { mutableStateOf(false) }
     var granted by remember { mutableStateOf(context.checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     LaunchedEffect(Unit) { rt.refreshSms() }
-    Section("短信接收中继") {
-        Text("仅接收新短信，不远程发送。复用当前 PJSIP 连接；关闭通话接管后只保存短信，恢复连接后继续转发。")
-        Toggle("启用短信接收转发", enabled, { rt.configureSms(it, target.trim()) }) { "首次使用请授予接收短信权限，并配置服务器消息路由。" }
-        Text("接收短信权限：" + if (granted) "已授权" else "未授权")
+    Section("接收与转发") {
+        Toggle("启用短信接收转发", enabled, { rt.configureSms(it, savedTarget) }) {
+            "接收启用后到达的新短信，不远程发送。网关暂停时先暂存，恢复后继续转发。"
+        }
+        Check("接收短信权限", granted, if (granted) "已授权" else "需要授权")
         if (!granted) OutlinedButton(onClick = { permission.launch(android.Manifest.permission.RECEIVE_SMS) }) { Text("授权接收短信") }
-        Field("服务器短信接收分机", target, onChange = { target = it })
-        OutlinedButton(onClick = { rt.configureSms(enabled, target.trim()) }) { Text("保存短信设置") }
+        Text("待提交：$pending 条", style = MaterialTheme.typography.titleMedium)
         if (rt.settings.sipStack != SipStack.PJSUA2) Text("当前 SIP 引擎不支持短信，请切换到 PJSIP。", color = MaterialTheme.colorScheme.error)
-        Text("等待提交：$pending 条。已提交仅表示服务器接受，不代表 iPhone 已读。")
-        Text("已提交记录保留 7 天；待提交记录保留至成功。仅接收启用后到达的短信，不读取历史收件箱。", style = MaterialTheme.typography.bodySmall)
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-        OutlinedButton(onClick = { rt.retrySms(); rt.refreshSms() }) { Text("重试待提交短信 / 刷新") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { rt.refreshSms() }) { Text("刷新状态") }
+            if (pending > 0) OutlinedButton(onClick = { rt.retrySms(); rt.refreshSms() }) { Text("重试待提交短信") }
+        }
+        TextButton(onClick = { settingsExpanded = !settingsExpanded }) {
+            Text(if (settingsExpanded) "收起转发设置" else "转发设置")
+        }
+        if (settingsExpanded) {
+            Field("服务器短信接收分机", target, onChange = { target = it })
+            OutlinedButton(onClick = { rt.configureSms(enabled, target.trim()) }) { Text("保存短信设置") }
+        }
+    }
+    Section("最近短信") {
+        Text("“服务器已接受”不代表 iPhone 已送达或已读。已提交记录保留 7 天，待提交记录保留至成功。",
+            style = MaterialTheme.typography.bodySmall)
+        if (recent.isEmpty()) Text("暂无记录；这里只显示启用中继后收到的短信。")
         recent.forEach { sms ->
-            Text(sms.sender.ifEmpty { "未知发件人" } + " · " + if (sms.submitted) "服务器已接受" else "待提交（尝试 ${sms.attempts} 次，响应 ${sms.result}）")
-            Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(sms.received)), style = MaterialTheme.typography.bodySmall)
-            Text(sms.body, style = MaterialTheme.typography.bodySmall)
+            var expanded by remember(sms.id) { mutableStateOf(false) }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(sms.sender.ifEmpty { "未知发件人" }, style = MaterialTheme.typography.titleMedium)
+                    Text(smsTime(sms.received), style = MaterialTheme.typography.bodySmall)
+                    Text(if (sms.submitted) "服务器已接受" else "待提交 · 已尝试 ${sms.attempts} 次",
+                        color = if (sms.submitted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                    if (expanded) {
+                        Text(sms.body, style = MaterialTheme.typography.bodyMedium)
+                        if (!sms.submitted && sms.result != 0) Text("服务器响应：${sms.result}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起正文" else "查看正文") }
+                }
+            }
         }
     }
 }
