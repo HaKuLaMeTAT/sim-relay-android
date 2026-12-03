@@ -44,8 +44,16 @@ The diagnostic APK based on v0.4.3 was tested with direct audio (method 2),
 
 These observations concern the diagnostic APK. This source port adds a setting
 around the same bypass; it still requires a source-built APK and device retest.
-They do not establish SIP end-to-end audio, outbound caller ID, Bluetooth or
-speakerphone isolation, long-duration stability, or iOS background delivery.
+Subsequent local SIP tests with the same diagnostic APK established inbound and
+outbound two-way speech via Asterisk and foreground iOS Linphone. The recipient
+confirmed the spare SIM's real caller ID on the outbound call, and hangup cleaned
+up both legs. One earlier inbound call had effectively silent downlink capture
+(`downVoiced=0`); the next call worked without an audio configuration change.
+The cause of that intermittent failure is still unresolved.
+
+These tests do not establish Bluetooth or speakerphone isolation, long-duration
+stability, or iOS background delivery. The iPhone's SIP contact was absent after
+tests; the reason for unregistering has not yet been verified.
 Manual microphone mute may silence injected audio. Recheck isolation after
 changing routing, connecting a headset, or updating the OS. No automatic model
 detection or universal isolation guarantee is provided.
