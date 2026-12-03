@@ -74,3 +74,12 @@ Required device/server acceptance tests (not implied by a successful build):
 
 Reference design: yyano/voice-sip-agent-selfhost SmsReceiver.kt / GatewayRuntime.forwardSms.
 This implementation retains this fork's PJSIP/PBX architecture and adds its own SQLite outbox.
+
+
+## Local Asterisk adapter
+
+The reference lab adapter and its delivery limits are documented in
+[server/sms-relay/README.md](../server/sms-relay/README.md). Asterisk 20 accepts
+inbound messages before AGI persistence, and AMI submission is not client delivery.
+The current local adapter does not yet meet the durable-before-acceptance target
+above; do not infer production-grade offline reliability from foreground tests.

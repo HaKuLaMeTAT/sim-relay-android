@@ -80,6 +80,8 @@ class AdbControlReceiver : BroadcastReceiver() {
         val allowed = when (op) {
             "status", "setup", "sip-restart" -> emptySet()
             "loopback", "takeover", "earpiece-mute", "sip-debug" -> setOf("on")
+            "sms-config" -> setOf("on", "target")
+            "sms-test" -> emptySet()
             "sip-stack" -> setOf("stack")
             "default-sim" -> setOf("sim")
             "sim-inbound" -> setOf("slot", "on")
@@ -94,6 +96,21 @@ class AdbControlReceiver : BroadcastReceiver() {
             "status" -> { rt ->
                 rt.afterQueued { rt.statusReport().lines().filter { it.isNotBlank() }.forEach { AppLog.i("status: $it") } }
                 rt::statusLine
+            }
+            "sms-config" -> {
+                val on = intent.argument<Boolean>("on") ?: invalid("sms-config needs --ez on")
+                val target = intent.argument<String>("target") ?: "sms"
+                if (!Regex("[A-Za-z0-9_.+-]{1,80}").matches(target)) invalid("invalid SMS destination")
+                val action: (GatewayRuntime) -> (() -> String) = { rt ->
+                    rt.configureSms(on, target);
+                    { "sms_enabled=${rt.smsEnabled.value} target=${rt.smsTarget.value} error=${rt.smsError.value}" }
+                }
+                action
+            }
+            "sms-test" -> { rt ->
+                val id = SmsPolicy.identity(-1, listOf(java.util.UUID.randomUUID().toString().toByteArray()))
+                rt.receiveSms(id, "SIM-Relay-Test", "SIM relay test: 中文短信、换行\n0123456789 — no carrier SMS sent.", System.currentTimeMillis(), -1) {};
+                { "synthetic SMS queued (only if SMS relay is enabled); id=$id" }
             }
             "setup" -> { rt -> rt.runSetup(); rt::statusLine }
             "sip-restart" -> { rt -> rt.restartSip(); rt::statusLine }
