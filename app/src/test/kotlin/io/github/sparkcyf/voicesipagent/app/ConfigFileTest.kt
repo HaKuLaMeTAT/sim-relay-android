@@ -27,12 +27,13 @@ class ConfigFileTest {
         assertEquals(1, json.getInt("version"))
         assertEquals("test-secret", json.getJSONObject("sip").getString("password"))
         assertEquals("direct", json.getJSONObject("device").getString("audioMethod"))
+        assertFalse(json.getJSONObject("device").getBoolean("muteMicrophone"))
         assertEquals("[\"+1\",\"00\"]", json.getJSONObject("routing").getJSONArray("prefixes").toString())
         assertEquals("[0,1]", json.getJSONObject("routing").getJSONArray("inboundExcludedSlots").toString())
         assertFalse(text.contains("takeover"))
 
         val imported = ConfigFile.parse(text)
-        assertEquals(22, imported.keys.size)
+        assertEquals(23, imported.keys.size)
         // Takeover is the only setting the file leaves alone.
         assertEquals(full.copy(takeover = true), imported.applyTo(GatewaySettings(takeover = true)))
     }

@@ -60,6 +60,34 @@ detection or universal isolation guarantee is provided.
 
 ## Regression coverage
 
+### Source-built test application
+
+The fork's debug build installs as `io.github.sparkcyf.voicesipagent.fork`, labeled
+**VSA Mate40 Dev**, so it can coexist with upstream and the earlier diagnostic
+APK. Grant Shizuku access to this package separately. Run only one gateway's
+takeover at a time. The workaround remains opt-in in source builds.
+
+Build native dependencies on Linux/WSL with the Linux NDK (28.2.13676358), SWIG
+and a C/C++ build toolchain. Use an LF checkout for shell scripts. For a Windows
+Gradle build, copy the resulting `sip-pjsua2/src/generated` directory back to the
+Windows checkout. Generated files are intentionally not committed.
+
+```sh
+ANDROID_HOME=/path/to/sdk ANDROID_NDK_ROOT=/path/to/linux-ndk \
+  APP_PLATFORM=android-30 ABIS=arm64-v8a bash sip-pjsua2/native/build-pjsua2.sh
+./gradlew :app:assembleDebug
+```
+
+The native script explicitly passes the selected API to OpenSSL too; otherwise
+OpenSSL can default to a newer NDK API than the phone supports.
+
+For adb control of the debug build, the component is
+`io.github.sparkcyf.voicesipagent.fork/io.github.sparkcyf.voicesipagent.app.AdbControlReceiver`.
+Use `provision --ez mute_microphone false --ei audio_method 2` and
+`earpiece-mute --ez on false` for the tested Mate 40 configuration.
+
+### Tests
+
 `CellularOwnershipTest` covers bypass cleanup without altering an existing user
 mute and rejection after a second call appears. Existing tests exercise normal
 mute ownership and restoration. `ConfigFileTest` round-trips the disabled value.
@@ -71,7 +99,8 @@ mute ownership and restoration. `ConfigFileTest` round-trips the disabled value.
 Logs, phone numbers, SIP credentials, signing keys and diagnostic APKs are not
 part of this source change.
 
-Source-port validation: `:telephony:testDebugUnitTest :sip:test :gateway:test`
-passed (90 tests, zero failures). `:app:testDebugUnitTest` is blocked by the
-missing generated pjsua2 binding (`:sip-pjsua2:checkPjsua2`), so the configuration
-test update and full app build have not yet been executed successfully.
+Source-port validation: `:telephony:testDebugUnitTest :sip:test :gateway:test`,
+`:app:testDebugUnitTest :privileged:testDebugUnitTest :sip-pjsua2:testDebugUnitTest`
+passed (260 tests in total, zero failures). This includes the configuration
+round-trip with microphone mute disabled. Native bindings are generated from
+upstream release sources; source-built device behavior still needs its own retest.

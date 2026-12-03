@@ -36,6 +36,11 @@ android {
     } else null
 
     buildTypes {
+        debug {
+            // Keep fork test builds separate from upstream and diagnostic APKs.
+            applicationIdSuffix = ".fork"
+            versionNameSuffix = "-mate40-dev"
+        }
         release {
             signingConfig = releaseSigning
             optimization {
