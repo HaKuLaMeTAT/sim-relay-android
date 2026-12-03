@@ -147,7 +147,7 @@ sharing the same work/output directories concurrently.
 
 ## Native build details
 
-See [building from source](README.md#building-from-source) for prerequisites and build commands.
+See [building from source](README.md#build-from-source) for prerequisites and build commands.
 JVM modules target Java 17 bytecode using the JDK running Gradle; a separate JDK 17 toolchain is not required.
 
 Native C/C++ code uses ThinLTO, hidden visibility and section garbage collection. The final export map

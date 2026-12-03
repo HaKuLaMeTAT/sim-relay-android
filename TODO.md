@@ -20,7 +20,7 @@ See the [dialer scope and phased fallback](docs/ANDROID_COMPATIBILITY_PLAN.md#di
 - [ ] Verify simultaneous calls on both SIMs (Pixel 11 Pro reports IMS simultaneous calling).
 - [ ] Integrate account selection with manual dialer fallback and validate concurrent-call behavior across SIMs. Selecting two accounts does not imply support for two simultaneous audio bridges.
 
-See the [fallback account-selection requirements](docs/ANDROID_COMPATIBILITY_PLAN.md#dialer-scope-and-phased-fallback) and [call/audio ownership requirements](docs/ANDROID_COMPATIBILITY_PLAN.md#changes-needed-for-the-compatibility-port). The current [status](README.md#status) describes the single-call limit.
+See the [fallback account-selection requirements](docs/ANDROID_COMPATIBILITY_PLAN.md#dialer-scope-and-phased-fallback) and [call/audio ownership requirements](docs/ANDROID_COMPATIBILITY_PLAN.md#changes-needed-for-the-compatibility-port). The current [status](README.md#features-and-scope) describes the single-call limit.
 
 ## Audio diagnostics
 
@@ -38,4 +38,4 @@ See [Advanced settings and diagnostics](docs/ANDROID_COMPATIBILITY_PLAN.md#setti
 - [ ] Implement SIP hold synchronization where supported, including hold music and resume without overlapping audio handles or changing the modem-driven clock.
 - [ ] Test remote and local hold, repeated hold/resume, call waiting, helper loss while held, and call/service termination during pending audio opens.
 
-See [call/audio ownership and cleanup](docs/ANDROID_COMPATIBILITY_PLAN.md#changes-needed-for-the-compatibility-port), the [fallback scope](docs/ANDROID_COMPATIBILITY_PLAN.md#dialer-scope-and-phased-fallback), which defers advanced hold/switching, and the [current validation gaps](README.md#status).
+See [call/audio ownership and cleanup](docs/ANDROID_COMPATIBILITY_PLAN.md#changes-needed-for-the-compatibility-port), the [fallback scope](docs/ANDROID_COMPATIBILITY_PLAN.md#dialer-scope-and-phased-fallback), which defers advanced hold/switching, and the [current validation gaps](README.md#features-and-scope).

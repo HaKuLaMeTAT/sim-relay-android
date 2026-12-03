@@ -1,6 +1,12 @@
 # Android compatibility documentation
+
+For this fork's tested device setup, start with [Mate 40 Pro compatibility](MATE40_AUDIO_COMPAT.md)
+and the [SIM Relay README](../README.md). The older audits below are inherited
+engineering research, not a list of devices verified with this fork.
+
 > [!NOTE]
-> Files in this folder are AI slops and should be regarded as scratchpads of LLM.
+> Historical source audits include AI-assisted working notes. Validate their
+> conclusions against the relevant source version and physical device.
 
 Start with the [compatibility plan](ANDROID_COMPATIBILITY_PLAN.md) for implementation scope, optional Advanced settings, and validation steps. The source audits contain the supporting evidence and release-specific limits.
 

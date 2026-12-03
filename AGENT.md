@@ -7,6 +7,12 @@ Code, comments and commit messages are in English.
 
 ## Project overview
 
+This fork is **SIM Relay / SIM 中继**, repository `HaKuLaMeTAT/sim-relay-android`.
+The maintained branch is `mate40-audio-compat`; the Android package identity is
+unchanged. Read the root README and `docs/MATE40_AUDIO_COMPAT.md` for this fork's
+verified Mate 40 Pro calls, receive-only SMS and Acrobits push behavior. The
+device reports below are inherited upstream context, not tests of this fork.
+
 Turns an **unrooted** Android phone into a single-line **cellular ↔ SIP gateway** that registers to a PBX
 (Asterisk / FreePBX / IssabelPBX) as a trunk. Privileged operations run through **Shizuku (shell uid 2000)**.
 The SIP side has two interchangeable implementations: a hand-written pure-Kotlin stack (`:sip`, UDP only) and
@@ -76,9 +82,9 @@ private storage are refused. The exported file holds the SIP password in plain t
 git-ignored `sip_secret` and runs a live call test. Do not point it at the gateway's own trunk account: with
 `remove_existing=yes` it would kick the phone's registration.
 
-Toolchain: Gradle 9.5.1 wrapper, AGP 9.3 (built-in Kotlin), Kotlin 2.2.10, compileSdk 37, minSdk 30,
-targetSdk 36; JVM modules target Java 17 bytecode using the Gradle JDK. The APK packages arm64-v8a and
-x86_64; build both with `ABIS="arm64-v8a x86_64" APP_PLATFORM=android-30` before assembling. To package another ABI, update
+Toolchain: JDK 21, Gradle 9.6.0 wrapper, AGP 9.4.1 (built-in Kotlin), Kotlin 2.4.21, compileSdk 37, minSdk 30,
+targetSdk 36; JVM modules target Java 17 bytecode using the Gradle JDK. The APK packages arm64-v8a;
+build it with `ABIS=arm64-v8a APP_PLATFORM=android-30` before assembling. To package another ABI, update
 the app's Gradle `abiFilters` and build matching native libraries.
 Android 11–13 compatibility and physical audio are provisional until verified on devices.
 
@@ -341,9 +347,10 @@ Module dependencies: `:voice-api` ← `:sip`, `:gateway` (pure JVM, testable on 
 ## PBX integration
 
 - One trunk serves every SIM: `X-VSA-SIMSLOT` selects (outbound) or reports (inbound) the logical slot.
-- The gateway is a **trunk**, not an extension (`context=from-trunk`, `trust_id_inbound=yes`,
-  `remove_existing=yes`, ulaw/alaw only). See README for the reference `pjsip_custom_post.conf` /
-  `extensions_custom.conf`.
+- The gateway is a **trunk**, not an ordinary user extension. Give authenticated
+  gateway calls their own context and keep authorized client dialing separate.
+  See `server/asterisk/README.md` for this fork's direct-number routes and
+  `server/sms-relay/README.md` for the receive-only message context.
 - With a registrar-routing proxy in between (e.g. Flexisip), requests from the PBX are routed by Request-URI user
   part, so the PBX must keep the gateway's own AoR there and pass the number in `X-VSA-Dial`
   (`PJSIP/<number>@trunk` would 404).

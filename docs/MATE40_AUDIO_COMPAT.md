@@ -5,16 +5,16 @@
 The debug launcher label is now **SIM 中继 · 开发版** (formerly VSA Mate40 Dev),
 with an adaptive SIM-and-waveform icon. The package remains
 `io.github.sparkcyf.voicesipagent.fork`, so installing an update preserves settings.
-The Chinese interface has Overview, Connection, Device and Logs tabs, a pine-green
+The Chinese interface has Overview, SMS, Connection, Device and Logs tabs, a pine-green
 light/dark theme, and localized dialer/notification text. Connection security and
 protocol controls are expandable; the existing SIP draft ViewModel retains edits
 when switching tabs. Raw diagnostic logs and protocol identifiers remain intact.
 
-This is a presentation change; it does not change call ownership, audio routing,
-microphone-mute compatibility or takeover behavior. The source build still needs
-its own real inbound/outbound call validation before replacing the diagnostic APK.
-Keep Shizuku installed. Remove obsolete official/diagnostic apps only after their
-takeover is disabled and the replacement has passed call testing.
+The UI changes do not change call ownership, audio routing or takeover behavior.
+Source-built fork APKs subsequently passed real inbound/outbound calls and SMS
+tests, including Acrobits over the public network and locked-screen notifications.
+Keep Shizuku installed. Disable takeover in obsolete gateway/diagnostic apps
+before removing them; run only one gateway at a time.
 
 ## Why this option exists
 
@@ -37,8 +37,8 @@ calls are deferred until calls finish. The setting persists across app restarts.
 Equivalent adb control (use the package of the installed build):
 
 ```sh
-adb shell am broadcast -a io.github.sparkcyf.voicesipagent.ADB_CONTROL \
-  -n io.github.sparkcyf.voicesipagent/io.github.sparkcyf.voicesipagent.app.AdbControlReceiver \
+adb shell am broadcast -a io.github.sparkcyf.voicesipagent.CONTROL \
+  -n io.github.sparkcyf.voicesipagent.fork/io.github.sparkcyf.voicesipagent.app.AdbControlReceiver \
   --es op provision --ez mute_microphone false
 ```
 
@@ -58,8 +58,8 @@ The diagnostic APK based on v0.4.3 was tested with direct audio (method 2),
   to that caller in the tested setup.
 - Echo/tone test takeover was disabled after testing.
 
-These observations concern the diagnostic APK. This source port adds a setting
-around the same bypass; it still requires a source-built APK and device retest.
+These initial observations concern the historical diagnostic APK. The source
+port adds a setting around the same bypass and was subsequently retested.
 Subsequent local SIP tests with the same diagnostic APK established inbound and
 outbound two-way speech via Asterisk and foreground iOS Linphone. The recipient
 confirmed the spare SIM's real caller ID on the outbound call, and hangup cleaned
@@ -67,9 +67,14 @@ up both legs. One earlier inbound call had effectively silent downlink capture
 (`downVoiced=0`); the next call worked without an audio configuration change.
 The cause of that intermittent failure is still unresolved.
 
-These tests do not establish Bluetooth or speakerphone isolation, long-duration
-stability, or iOS background delivery. The iPhone's SIP contact was absent after
-tests; the reason for unregistering has not yet been verified.
+At that early Linphone stage, iOS background delivery was unverified and the
+iPhone's SIP contact was absent after testing. Later source-built fork testing
+with Asterisk 20 and Acrobits Softphone passed real two-way incoming/outgoing
+calls, SIM caller ID, hangup, mobile-data access, locked-screen ringing and SMS
+notifications. The tested setup used TLS and SDES-SRTP; Acrobits SIPIS and Apple
+APNs provide background notifications. This does not retroactively explain the
+early downlink failure or establish long-duration stability, Bluetooth or
+speakerphone isolation.
 Manual microphone mute may silence injected audio. Recheck isolation after
 changing routing, connecting a headset, or updating the OS. No automatic model
 detection or universal isolation guarantee is provided.
@@ -79,7 +84,7 @@ detection or universal isolation guarantee is provided.
 ### Source-built test application
 
 The fork's debug build installs as `io.github.sparkcyf.voicesipagent.fork`, labeled
-**VSA Mate40 Dev**, so it can coexist with upstream and the earlier diagnostic
+**SIM 中继 · 开发版** (previously VSA Mate40 Dev), so it can coexist with upstream and the earlier diagnostic
 APK. Grant Shizuku access to this package separately. Run only one gateway's
 takeover at a time. The workaround remains opt-in in source builds.
 
@@ -117,9 +122,11 @@ part of this source change.
 
 Source-port validation: `:telephony:testDebugUnitTest :sip:test :gateway:test`,
 `:app:testDebugUnitTest :privileged:testDebugUnitTest :sip-pjsua2:testDebugUnitTest`
-passed (260 tests in total, zero failures). This includes the configuration
-round-trip with microphone mute disabled. Native bindings are generated from
-upstream release sources; source-built device behavior still needs its own retest.
+passed at the source-port stage (260 tests in total, zero failures). This includes
+the configuration round-trip with microphone mute disabled. Native bindings are
+generated from upstream release sources. Later physical-call validation is
+summarized above; these historical counts are not a claim that every later build
+reran the full suite.
 
 ### Gateway UI closeout (sms2)
 

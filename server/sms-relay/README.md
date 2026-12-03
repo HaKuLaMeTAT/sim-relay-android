@@ -1,4 +1,4 @@
-# Local Asterisk SMS relay (receive only)
+# Asterisk SMS relay (receive only)
 
 This adapter connects the Android gateway's SIP MESSAGE output to an Acrobits
 SIMPLE account using the existing Asterisk server. It does not send carrier SMS.
@@ -45,7 +45,7 @@ the full UTF-8 body (including newlines) goes through AMI Base64Body. Incoming
 IDs are deduplicated in SQLite. No bodies are logged. The database contains
 private SMS text: restrict directory access and include it in your retention policy.
 
-## Important lab-stage delivery limits
+## Important delivery limits
 
 Asterisk 20 sends the upstream SIP acceptance BEFORE the AGI database insert.
 Therefore a crash/disk failure in that interval can leave the phone marked as
@@ -55,8 +55,9 @@ but this adapter does not yet implement an application-level durable receipt.
 AMI MessageSend Success means Asterisk accepted the outbound request, not that
 the client acknowledged it. The database state is intentionally `submitted`,
 not `delivered`. A stale client Contact can therefore cause a handoff without
-actual client receipt. Do not claim loss-free offline delivery or background
-push reliability from this local test. A production deployment needs end-to-end
+actual client receipt. Real carrier messages and locked-screen Acrobits notifications
+have passed manual tests, but this does not guarantee loss-free offline delivery
+or long-term push reliability. Stronger delivery guarantees need end-to-end
 receipts or a messaging backend that reports delivery; application receipts
 must also close the upstream acceptance/storage gap.
 
