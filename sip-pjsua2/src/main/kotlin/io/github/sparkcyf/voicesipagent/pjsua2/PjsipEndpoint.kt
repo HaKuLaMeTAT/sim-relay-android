@@ -9,7 +9,7 @@ import io.github.sparkcyf.voicesipagent.voice.IncomingCallHandler
 import io.github.sparkcyf.voicesipagent.voice.LegDirection
 import io.github.sparkcyf.voicesipagent.voice.Party
 import io.github.sparkcyf.voicesipagent.voice.redactNumber
-import org.pjsip.pjsua2.Account
+import org.pjsip.pjsua2.*
 import org.pjsip.pjsua2.AccountConfig
 import org.pjsip.pjsua2.AuthCredInfo
 import org.pjsip.pjsua2.CallOpParam
@@ -62,6 +62,53 @@ class PjsipEndpoint(
     private val uriHost = if (config.domain == config.server && !useProxy) hostPort else config.domain
     internal val aor = "sip:${config.username}@$uriHost"
     internal fun uriFor(user: String) = "sip:$user@$uriHost"
+
+    private val messages = HashMap<Long, Pair<Buddy, CompletableFuture<Int>>>()
+    private var messageSequence = 1L
+
+    /** 2xx means accepted by the PBX, never proof of handset delivery. */
+    fun sendSmsMessage(target: String, id: String, sender: String, body: String, subscription: Int): CompletableFuture<Int> {
+        val result = CompletableFuture<Int>()
+        if (!Regex("[A-Za-z0-9_.+-]{1,80}").matches(target)) { result.complete(400); return result }
+        if (!PjsuaLib.tryPost {
+            val acc = account
+            if (stopped || !status.ready || acc == null) { result.complete(0); return@tryPost }
+            val token = messageSequence++
+            val buddy = Buddy()
+            val bc = BuddyConfig()
+            val prm = SendInstantMessageParam()
+            try {
+                bc.uri = uriFor(target); bc.subscribe = false
+                buddy.create(acc, bc)
+                prm.contentType = "text/plain;charset=UTF-8"
+                prm.content = body
+                prm.userData = token
+                val headers = prm.txOption.headers
+                mapOf("X-VSA-SMS-ID" to id,
+                    "X-VSA-SMS-From-B64" to java.util.Base64.getEncoder().encodeToString(sender.toByteArray(Charsets.UTF_8)),
+                    "X-VSA-SMS-Subscription" to subscription.toString()).forEach { (name, value) ->
+                    val header = SipHeader(); header.hName = name; header.hValue = value
+                    headers.add(header); header.delete()
+                }
+                messages[token] = buddy to result
+                buddy.sendInstantMessage(prm)
+                // SIP transaction timeout is normally 32 seconds. Leave ample margin.
+                val timeout = PjsuaLib.schedule(60000) { finishMessage(token, 0) }
+                result.whenComplete { _, _ -> timeout.cancel(false) }
+            } catch (e: Exception) {
+                if (messages.containsKey(token)) finishMessage(token, 0)
+                else { buddy.delete(); result.complete(0) }
+                log.warn("SMS MESSAGE submission failed")
+            } finally { bc.delete(); prm.delete() }
+        }) result.complete(0)
+        return result
+    }
+    private fun finishMessage(token: Long, code: Int) {
+        val pending = messages.remove(token) ?: return
+        // SWIG wrappers must be deleted outside native callbacks.
+        PjsuaLib.post { pending.first.delete() }
+        pending.second.complete(code)
+    }
 
     // ------------------------------------------------------------ lifecycle
 
@@ -124,6 +171,7 @@ class PjsipEndpoint(
                 calls.values.toList().forEach { leg ->
                     runCatching { leg.doHangup(HangupCause.NORMAL) }.onFailure { log.warn("call hangup failed", it) }
                 }
+                messages.values.toList().forEach { it.first.delete(); it.second.complete(0) }; messages.clear()
                 account?.let { acc ->
                     // Registration may still be pending. Wait for an accepted unregister before a
                     // successor reuses the same Contact, or a late unregister could remove its binding.
@@ -165,6 +213,7 @@ class PjsipEndpoint(
                 runCatching { leg.failForWorkerLoss() }.onFailure { log.warn("call failure cleanup failed", it) }
             }
             calls.clear()
+            messages.keys.toList().forEach { finishMessage(it, 0) }
             val acc = account
             account = null
             // Call wrappers must be deleted before their account, outside any native callback.
@@ -349,6 +398,9 @@ class PjsipEndpoint(
     }
 
     internal inner class GwAccount : Account() {
+        override fun onInstantMessageStatus(prm: OnInstantMessageStatusParam) {
+            if (prm.code >= 200 || prm.code == 0) finishMessage(prm.userData, prm.code)
+        }
         override fun onRegState(prm: OnRegStateParam) = this@PjsipEndpoint.onRegState(prm)
         override fun onIncomingCall(prm: OnIncomingCallParam) = onIncoming(this, prm)
     }

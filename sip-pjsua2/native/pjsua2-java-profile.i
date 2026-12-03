@@ -21,18 +21,7 @@
 %ignore pj::PersistentDocument;
 %ignore pj::JsonDocument;
 
-/* Buddy management is unused. Retain Account's registration/call callbacks. */
-%ignore pj::Buddy;
-%ignore pj::BuddyConfig;
-%ignore pj::BuddyInfo;
-%ignore pj::OnBuddyEvSubStateParam;
-%ignore pj::FindBuddyMatch;
-%ignore std::vector<pj::Buddy*>;
-%ignore std::vector<pj::Buddy>;
-%ignore pj::Account::enumBuddies;
-%ignore pj::Account::enumBuddies2;
-%ignore pj::Account::findBuddy;
-%ignore pj::Account::findBuddy2;
+/* Buddy supports out-of-call SMS relay messages; retain its bindings. */
 
 /* Audio goes through AudioMediaPort. Keep AudDevManager (setNullDev), codec
  * controls, AudioMedia, MediaFrame and the bulk ByteVector copy extensions.

@@ -193,6 +193,7 @@ private fun Screen(rt: GatewayRuntime, editor: SipSettingsDraft, modifier: Modif
                     enabled = actionsEnabled && cur.sipConfigured) { Text("重新连接 SIP") }
             }
         }
+        if (page == 2) SmsSection(rt)
         if (page == 0) Section("当前通话") {
             Text(uiStatus(h.calls.summary))
             Text(h.session ?: "暂无进行中的会话")
@@ -582,6 +583,39 @@ private fun Check(label: String, ok: Boolean, detail: String = "") {
         Column {
             Text(label)
             if (detail.isNotBlank()) Text(uiStatus(detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+
+@Composable
+private fun SmsSection(rt: GatewayRuntime) {
+    val context = LocalContext.current
+    val enabled by rt.smsEnabled.collectAsState()
+    val savedTarget by rt.smsTarget.collectAsState()
+    val recent by rt.smsRecent.collectAsState()
+    val pending by rt.smsPending.collectAsState()
+    val error by rt.smsError.collectAsState()
+    var target by remember(savedTarget) { mutableStateOf(savedTarget) }
+    var granted by remember { mutableStateOf(context.checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    LaunchedEffect(Unit) { rt.refreshSms() }
+    Section("短信接收中继") {
+        Text("仅接收新短信，不远程发送。复用当前 PJSIP 连接；关闭通话接管后只保存短信，恢复连接后继续转发。")
+        Toggle("启用短信接收转发", enabled, { rt.configureSms(it, target.trim()) }) { "首次使用请授予接收短信权限，并配置服务器消息路由。" }
+        Text("接收短信权限：" + if (granted) "已授权" else "未授权")
+        if (!granted) OutlinedButton(onClick = { permission.launch(android.Manifest.permission.RECEIVE_SMS) }) { Text("授权接收短信") }
+        Field("服务器短信接收分机", target, onChange = { target = it })
+        OutlinedButton(onClick = { rt.configureSms(enabled, target.trim()) }) { Text("保存短信设置") }
+        if (rt.settings.sipStack != SipStack.PJSUA2) Text("当前 SIP 引擎不支持短信，请切换到 PJSIP。", color = MaterialTheme.colorScheme.error)
+        Text("等待提交：$pending 条。已提交仅表示服务器接受，不代表 iPhone 已读。")
+        Text("已提交记录保留 7 天；待提交记录保留至成功。仅接收启用后到达的短信，不读取历史收件箱。", style = MaterialTheme.typography.bodySmall)
+        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = { rt.retrySms(); rt.refreshSms() }) { Text("重试待提交短信 / 刷新") }
+        recent.forEach { sms ->
+            Text(sms.sender.ifEmpty { "未知发件人" } + " · " + if (sms.submitted) "服务器已接受" else "待提交（尝试 ${sms.attempts} 次，响应 ${sms.result}）")
+            Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(sms.received)), style = MaterialTheme.typography.bodySmall)
+            Text(sms.body, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

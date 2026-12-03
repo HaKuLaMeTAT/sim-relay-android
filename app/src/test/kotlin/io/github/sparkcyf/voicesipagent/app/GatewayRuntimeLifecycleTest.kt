@@ -492,6 +492,9 @@ class GatewayRuntimeLifecycleTest {
             val role = mock(RoleManager::class.java)
             `when`(context.applicationContext).thenReturn(context)
             `when`(context.packageName).thenReturn("gateway")
+            val smsPreferences = mock(android.content.SharedPreferences::class.java)
+            `when`(context.getSharedPreferences("sms-relay", Context.MODE_PRIVATE)).thenReturn(smsPreferences)
+            `when`(smsPreferences.getString("target", "sms")).thenReturn("sms")
             val pm = mock(PackageManager::class.java)
             `when`(context.packageManager).thenReturn(pm)
             val appInfo = ApplicationInfo().apply { this.enabled = true }

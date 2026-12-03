@@ -107,6 +107,68 @@ data class HealthState(
 class GatewayRuntime private constructor(context: Context) {
     private val app = context.applicationContext
     private val worker = newWorker()
+    private val smsStore by lazy { SmsStore(app) }
+    private val smsPrefs = app.getSharedPreferences("sms-relay", Context.MODE_PRIVATE)
+    val smsEnabled = MutableStateFlow(smsPrefs.getBoolean("enabled", false))
+    val smsTarget = MutableStateFlow(smsPrefs.getString("target", "sms") ?: "sms")
+    val smsRecent = MutableStateFlow<List<RelaySms>>(emptyList())
+    val smsPending = MutableStateFlow(0L)
+    val smsError = MutableStateFlow("")
+    private var smsBusy = false
+
+    fun configureSms(enabled: Boolean, target: String) = worker.execute {
+        if (!Regex("[A-Za-z0-9_.+-]{1,80}").matches(target)) {
+            smsError.value = "接收分机仅支持字母、数字和 _ . + -"; return@execute
+        }
+        if (!smsPrefs.edit().putBoolean("enabled", enabled).putString("target", target).commit()) {
+            smsError.value = "短信设置保存失败"; return@execute
+        }
+        smsEnabled.value = enabled; smsTarget.value = target
+        smsError.value = ""
+        flushSms()
+    }
+    fun receiveSms(id: String, sender: String, body: String, timestamp: Long, subscription: Int, done: () -> Unit) {
+        worker.execute {
+            try {
+                if (smsEnabled.value) {
+                    smsStore.add(id, sender, body, timestamp, subscription)
+                    refreshSms()
+                    if (settings.takeover) runCatching { GatewayService.start(app) }
+                        .onFailure { smsError.value = "短信已保存，请打开应用恢复后台服务" }
+                    flushSms()
+                }
+            } catch (e: Exception) { smsError.value = "短信保存失败，请查看华为自带短信应用"; AppLog.w("SMS persistence failed") }
+            finally { done() }
+        }
+    }
+    fun refreshSms() = worker.execute {
+        runCatching { smsStore.prune(System.currentTimeMillis()); smsRecent.value = smsStore.list(); smsPending.value = smsStore.pendingCount() }
+            .onFailure { smsError.value = "无法读取短信队列" }
+    }
+    fun retrySms() = worker.execute { smsStore.retry(); flushSms() }
+    private fun flushSms() {
+        try { flushSmsNow() } catch (e: Exception) {
+            smsError.value = "短信队列处理失败，将在下次检查时重试"
+            AppLog.w("SMS queue processing failed")
+        }
+    }
+    private fun flushSmsNow() {
+        if (!smsEnabled.value || smsBusy) return
+        refreshSms()
+        val endpoint = sip as? PjsipEndpoint ?: return
+        if (!endpoint.status.ready) return
+        val sms = smsStore.next(System.currentTimeMillis()) ?: return
+        smsStore.attempted(sms, System.currentTimeMillis())
+        smsBusy = true
+        endpoint.sendSmsMessage(smsTarget.value, sms.id, sms.sender, sms.body, sms.subscription)
+            .whenComplete { code, failure -> worker.execute {
+                smsBusy = false
+                runCatching { smsStore.finish(sms, if (failure == null) code else 0, System.currentTimeMillis()) }
+                    .onFailure { smsError.value = "短信状态保存失败，可能重试；服务器必须按消息编号去重" }
+                refreshSms()
+                if (failure == null && code in 200..299) flushSms()
+            } }
+    }
     val settingsStore = SettingsStore(app)
     private val _settings = MutableStateFlow(settingsStore.load())
     val settingsFlow: StateFlow<GatewaySettings> = _settings
@@ -377,6 +439,7 @@ class GatewayRuntime private constructor(context: Context) {
 
     private fun periodicCheck() {
         if (healthCheck == null) return
+        flushSms()
         refreshRoleState()
         val svc = shizuku.service ?: return updateReadiness()
         try {
@@ -693,6 +756,7 @@ class GatewayRuntime private constructor(context: Context) {
     private fun sipStatus(endpoint: CallEndpoint, status: EndpointStatus) = worker.execute {
         if (sip !== endpoint) return@execute
         _health.update { it.copy(sip = status) }
+        if (status.ready) flushSms()
         updateReadiness()
     }
 
