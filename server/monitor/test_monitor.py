@@ -132,7 +132,9 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(400, self.request('/api/confirm', {'code': code}, cookie=cookie)[0])
 
     def test_stale_handset_report_never_shows_fresh(self):
-        self.monitor.store.set('handset', dict(received_at=time.time() - 301))
+        self.monitor.store.set('handset', dict(received_at=time.time() - 30 * 60))
+        self.assertTrue(self.monitor.snapshot()['handset_fresh'])
+        self.monitor.store.set('handset', dict(received_at=time.time() - 35 * 60 - 1))
         self.assertFalse(self.monitor.snapshot()['handset_fresh'])
         self.assertEqual(401, self.request('/api/telemetry', {}, token='wrong')[0])
 

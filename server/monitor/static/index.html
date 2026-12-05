@@ -1,37 +1,67 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#163d33"><meta name="apple-mobile-web-app-capable" content="yes">
-  <title>SIM 中继 · 连接状态</title>
-  <link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="SIM 中继">
+  <title>SIM 中继 · 总览</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
 </head>
 <body>
-<header class="masthead"><a href="/" class="brand"><img src="/icon.svg" width="36" height="36" alt=""><span>SIM 中继<small>连接状态</small></span></a><span class="edition">PRIVATE GATEWAY</span></header>
 <main>
   <section id="login" class="login" hidden>
-    <span class="eyebrow">YOUR PRIVATE CONNECTION</span><h1>两端状态，<br>一眼掌握。</h1>
-    <p>查看华为网关与 iPhone 接入状态。<br>异常提醒仍由 Acrobits 送达。</p>
-    <form id="login-form"><label for="password">访问口令</label><input id="password" type="password" autocomplete="current-password" required maxlength="256"><button type="submit">进入状态页 <span aria-hidden="true">↗</span></button></form>
-    <p id="login-error" role="alert" class="error"></p><small>这是独立的网页口令，不是 SIP 账户密码。</small>
+    <img src="/icon.svg" width="72" height="72" alt="">
+    <h1>SIM 中继</h1><p class="subtitle">你的电话与短信，安心保持连接。</p>
+    <form id="login-form"><label for="password">访问口令</label><input id="password" type="password" autocomplete="current-password" required maxlength="256"><button class="primary" type="submit">登录</button></form>
+    <p id="login-error" role="alert" class="error"></p><p class="footnote">使用独立的网页口令登录。</p>
   </section>
   <div id="dashboard" hidden>
-    <section class="intro"><div><span class="eyebrow">CONNECTION OVERVIEW</span><h1 id="headline">正在核对连接</h1><p id="summary">读取服务器最近一次检查结果…</p></div><div class="toolbar"><button class="outline" id="refresh">刷新状态</button><button class="text-button" id="logout">退出</button><small id="updated">尚未更新</small></div></section>
-    <div id="request-error" role="alert" class="notice" hidden></div>
-    <section class="connections" aria-label="设备连接">
-      <article class="device gateway"><div class="card-heading"><span class="index">01 / GATEWAY</span><span class="badge" id="gateway-badge">检查中</span></div><h2>华为网关</h2><p class="lead" id="gateway-state">—</p><p class="explain" id="gateway-note">等待状态数据</p>
-        <dl class="details"><div><dt>SIP 连接</dt><dd id="gateway-link">—</dd></div><div><dt>Shizuku</dt><dd id="shizuku">—</dd></div><div><dt>SIM / 通话准备</dt><dd id="sim">—</dd></div><div><dt>待提交短信</dt><dd id="sms">—</dd></div></dl>
-        <div class="device-footer"><div><span>电量</span><strong id="battery">—</strong></div><div><span>最近启动</span><strong id="boot">—</strong></div></div><p class="timestamp" id="handset-time">尚无手机上报</p>
-      </article>
-      <article class="device iphone"><div class="card-heading"><span class="index">02 / RECEIVER</span><span class="badge" id="iphone-badge">检查中</span></div><h2>iPhone</h2><p class="lead" id="iphone-state">—</p><p class="explain" id="iphone-note">等待接入状态</p>
-        <dl class="details"><div><dt>客户端直接注册</dt><dd id="direct">—</dd></div><div><dt>推送服务器代注册</dt><dd id="push">—</dd></div><div><dt>当前手机网络 / 通知权限</dt><dd>无法从代注册判断</dd></div><div><dt>最近实机收件确认</dt><dd id="confirmed">尚未确认</dd></div></dl>
-        <div class="verification"><button id="test" class="outline">发送测试通知</button><p>在 Acrobits 收到确认码后填入下方。确认只证明当次送达，不代表持续在线。</p><form id="confirm-form"><label class="sr-only" for="code">六位确认码</label><input id="code" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" placeholder="六位确认码" required><button type="submit">确认收到</button></form><p id="test-result" role="status"></p></div>
-      </article>
-    </section>
-    <section class="lower"><article class="server"><span class="index">03 / SERVICE</span><h2>服务器与提醒</h2><dl class="details"><div><dt>电话服务器</dt><dd id="pbx">—</dd></div><div><dt>状态检查</dt><dd id="monitor">—</dd></div><div><dt>待提交提醒</dt><dd id="queue">—</dd></div></dl><p class="footnote">异常持续约 90 秒后提醒，恢复后再次通知。手机上报超过 5 分钟未更新时标记过期。若 iPhone 断网，提醒可能在恢复后才到达。</p></article>
-      <article class="history"><div class="history-heading"><h2>最近状态变化</h2><small>保留 7 天</small></div><ol id="events"><li class="empty">尚无状态变化</li></ol></article></section>
-    <footer>只展示连接和运行状态，不展示短信正文。<br>页面打开时每 30 秒刷新，进入后台后停止刷新。在线状态不替代实际通话测试。</footer>
+    <nav class="navbar" aria-label="页面导航"><a id="back" href="#home" hidden><span aria-hidden="true">‹</span> 总览</a><span id="nav-title">SIM 中继</span><button id="refresh" class="nav-button" aria-label="刷新状态">刷新</button></nav>
+    <div class="content">
+      <div id="request-error" role="alert" class="notice" hidden></div>
+      <section id="page-home" class="page" aria-labelledby="home-title">
+        <h1 id="home-title" tabindex="-1">总览</h1>
+        <article id="system-card" class="hero pending" aria-live="polite">
+          <div class="status-symbol" id="system-symbol" aria-hidden="true">…</div>
+          <h2 id="headline">正在检查系统</h2><p id="summary">正在获取最新运行状态</p><small id="updated">尚未更新</small>
+        </article>
+        <h2 class="section-label">设备</h2>
+        <div class="group">
+          <a class="device-row" href="#huawei"><span class="device-icon gateway-icon" aria-hidden="true">▣</span><span class="row-copy"><strong>华为网关</strong><small id="gateway-preview">等待检查</small></span><span class="status-dot" id="gateway-dot" aria-hidden="true"></span><span class="chevron" aria-hidden="true">›</span></a>
+          <a class="device-row" href="#iphone"><span class="device-icon iphone-icon" aria-hidden="true">▯</span><span class="row-copy"><strong>iPhone</strong><small id="iphone-preview">等待检查</small></span><span class="status-dot" id="iphone-dot" aria-hidden="true"></span><span class="chevron" aria-hidden="true">›</span></a>
+        </div>
+        <p class="footnote">推送代注册在线不等于 iPhone 当前在线。进入 iPhone 页面可验证实际收件。</p>
+        <h2 class="section-label">服务</h2>
+        <dl class="group rows"><div><dt>电话服务器</dt><dd id="pbx">—</dd></div><div><dt>状态监测</dt><dd id="monitor">—</dd></div><div><dt>待提交提醒</dt><dd id="queue">—</dd></div></dl>
+        <details class="group history"><summary>最近状态变化 <span class="muted">7 天</span></summary><ol id="events"></ol></details>
+        <p class="footnote">页面仅在前台自动刷新。状态检查不替代实际通话与收件测试。</p>
+        <button id="logout" class="logout">退出登录</button>
+      </section>
+      <section id="page-huawei" class="page" aria-labelledby="huawei-title" hidden>
+        <h1 id="huawei-title" tabindex="-1">华为网关</h1>
+        <article class="device-summary"><span class="badge" id="gateway-badge">检查中</span><h2 id="gateway-state">等待状态</h2><p id="gateway-note">正在获取手机上报</p></article>
+        <h2 class="section-label">电话与短信</h2>
+        <dl class="group rows"><div><dt>SIP 连接</dt><dd id="gateway-link">—</dd></div><div><dt>Shizuku</dt><dd id="shizuku">—</dd></div><div><dt>网关接管</dt><dd id="takeover">—</dd></div><div><dt>SIM / 通话准备</dt><dd id="sim">—</dd></div><div><dt>短信接收</dt><dd id="sms-enabled">—</dd></div><div><dt>待提交短信</dt><dd id="sms">—</dd></div></dl>
+        <h2 class="section-label">手机</h2>
+        <dl class="group rows"><div><dt>电量</dt><dd id="battery">—</dd></div><div><dt>最近启动</dt><dd id="boot">—</dd></div><div><dt>最近上报</dt><dd id="handset-time">—</dd></div><div><dt>定期上报</dt><dd>30 分钟</dd></div></dl>
+        <p class="footnote">状态变化时提前上报。35 分钟未收到上报后，手机详细状态标记为过期；SIP 连接仍由服务器独立检查。电量和运行状态以最近上报为准。</p>
+      </section>
+      <section id="page-iphone" class="page" aria-labelledby="iphone-title" hidden>
+        <h1 id="iphone-title" tabindex="-1">iPhone</h1>
+        <article class="device-summary"><span class="badge" id="iphone-badge">检查中</span><h2 id="iphone-state">等待状态</h2><p id="iphone-note">正在获取接入状态</p></article>
+        <h2 class="section-label">连接</h2>
+        <dl class="group rows"><div><dt>客户端直接注册</dt><dd id="direct">—</dd></div><div><dt>推送代注册</dt><dd id="push">—</dd></div><div><dt>手机网络 / 通知权限</dt><dd>需要实机确认</dd></div></dl>
+        <p class="footnote">锁屏后由 Acrobits 服务器代注册是正常现象。iPhone 断网时，代注册也可能保持在线。</p>
+        <h2 class="section-label">通知测试</h2>
+        <div class="group verification"><div class="receipt"><span>最近实际收件确认</span><strong id="confirmed">尚未确认</strong></div><button id="test" class="secondary">发送测试通知</button><p class="footnote">查看 Acrobits 收到的六位确认码，再回到这里确认。仅证明当次送达。</p><form id="confirm-form"><label class="sr-only" for="code">六位确认码</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="六位确认码" required><button class="primary" type="submit">确认收到</button></form><p id="test-result" role="status"></p></div>
+        <p class="footnote">异常持续约 90 秒后发送提醒，恢复后再次通知。iPhone 断网时，提醒可能在恢复连接后才收到。</p>
+      </section>
+    </div>
   </div>
 </main>
-</body></html>
+</body>
+</html>

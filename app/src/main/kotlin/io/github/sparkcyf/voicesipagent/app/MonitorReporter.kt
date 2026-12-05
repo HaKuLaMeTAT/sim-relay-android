@@ -61,7 +61,7 @@ class MonitorReporter(private val app: Context, private val runtime: GatewayRunt
             }
             val signature = state.toString()
             val now = SystemClock.elapsedRealtime()
-            if (signature == lastState && now - lastSent < 120_000) return
+            if (signature == lastState && now - lastSent < TimeUnit.MINUTES.toMillis(30)) return
             state.put("battery", (level * 100 / scale).coerceIn(0, 100))
             state.put("uptime_seconds", now / 1000)
             val url = prefs.getString("url", "") ?: ""

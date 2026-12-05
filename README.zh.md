@@ -144,7 +144,7 @@ Acrobits 来电方式选择 **Push Notifications／推送通知**，匹配 TLS�
 ## 从源码构建
 
 使用维护分支 `mate40-audio-compat`。本分支已测试的开发构建为
-`0.4.3-mate40-dev-monitor1`，包名为 `io.github.sparkcyf.voicesipagent.fork`。
+`0.4.3-mate40-dev-monitor2`，包名为 `io.github.sparkcyf.voicesipagent.fork`。
 仓库改名不会改变 Android 应用 ID。
 
 需要 JDK 21、Android SDK platform 37、NDK r28c（`28.2.13676358`），以及用于原生库

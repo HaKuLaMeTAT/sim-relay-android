@@ -162,7 +162,7 @@ it does not measure isolation.
 ## Build from source
 
 Use the maintained `mate40-audio-compat` branch. The tested fork build is
-`0.4.3-mate40-dev-monitor1`, package `io.github.sparkcyf.voicesipagent.fork`.
+`0.4.3-mate40-dev-monitor2`, package `io.github.sparkcyf.voicesipagent.fork`.
 The repository rename does not change the Android application ID.
 
 Requirements: JDK 21, Android SDK platform 37, NDK r28c (`28.2.13676358`), and

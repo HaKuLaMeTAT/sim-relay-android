@@ -16,6 +16,7 @@ from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
+HANDSET_STALE_SECONDS = 35 * 60
 
 
 def password_hash(password, salt):
@@ -179,7 +180,7 @@ class Monitor:
         result['monitor_fresh'] = now - result['checked_at'] < 60
         report = self.store.get('handset')
         result['handset'] = report
-        result['handset_fresh'] = bool(report and now - report['received_at'] < 300)
+        result['handset_fresh'] = bool(report and now - report['received_at'] < HANDSET_STALE_SECONDS)
         result['server_time'] = now
         result['last_confirmed'] = self.store.get('last_confirmed')
         challenge = self.store.get('challenge')
@@ -207,7 +208,7 @@ class Monitor:
             self.store.observe(name, observation[name].get('reachable') if observation['pbx'] else None, now)
         report = self.store.get('handset')
         if report:
-            fresh = now - report['received_at'] < 300
+            fresh = now - report['received_at'] < HANDSET_STALE_SECONDS
             healthy = fresh and report['shizuku'] == 'CONNECTED' and report['cellular_ready'] and report['takeover'] and report['sip_ready']
             self.store.observe('handset', healthy, now)
         try:

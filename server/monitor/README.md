@@ -7,11 +7,20 @@ SIP MESSAGE messages; the browser does not use Web Push or background polling.
 本组件提供网页主动查询，以及通过 Acrobits 发送的异常／恢复消息。Android 使用独立
 HTTPS 上报，不依赖 SIP 注册或 Shizuku 正常运行。网页不包含短信正文、号码或 SIP 凭据。
 
+The dashboard has a system overview and separate Huawei/iPhone detail pages.
+Hash navigation preserves browser back/forward and direct links, with grouped
+lists, system typography, safe-area spacing and light/dark appearance. The iPhone
+page contains the existing receipt test. Only the visible page is shown; browsing
+between pages does not start additional polling.
+
+首页展示整体运行状态和设备入口，华为与 iPhone 详情分别放在独立子页面。
+支持返回、深色模式；短信待提交或提醒积压会让首页显示待处理状态。
+
 ## What the status means
 
 - **Gateway SIP:** Asterisk's qualified Contact must be `Reachable`. An existing
   registration alone, `Unknown`, or `NonQualified` does not count as ready.
-- **Handset health:** a report younger than 5 minutes includes Shizuku, takeover,
+- **Handset health:** a report younger than 35 minutes includes Shizuku, takeover,
   SIM count, readiness, battery, uptime and pending SMS count. A stale/missing
   report is unknown, never a cached green health result.
 - **iPhone direct registration:** a reachable non-SIPIS Contact on the dedicated
@@ -92,7 +101,7 @@ configuration exports. HTTPS certificate/hostname verification stays enabled and
 redirects are refused. Network work uses a separate thread, never the call/audio worker.
 
 Every 30 seconds, the app checks whether relevant state changed; if unchanged it
-sends at most once every 120 seconds. There are no new wake locks or exact alarms.
+sends at most once every 30 minutes. There are no new wake locks or exact alarms.
 Battery optimization, a stopped app, pre-unlock boot or lost network can delay
 reports; the server marks these as stale. This feature does not start non-root
 Shizuku after a reboot and does not guarantee pre-unlock operation.
@@ -114,8 +123,8 @@ whole VPS is down, this same-VPS monitor cannot notify you. Use an independent
 monitor if that failure needs coverage.
 
 告警与真实短信使用不同的 SIP 发件人 `SIM-Relay-Status`，不发送运营商短信。
-手机上报超过 5 分钟后变为过期，再按 90 秒异常确认窗口发送提醒，因此该类故障
-通知可能需要约 6.5 分钟。网页打开时每 30 秒刷新，隐藏后暂停刷新。
+手机上报超过 35 分钟后变为过期，再按 90 秒异常确认窗口发送提醒，因此该类故障
+通知可能需要约 36.5 分钟。网页打开时每 30 秒刷新，隐藏后暂停刷新。
 
 ## Checks
 
