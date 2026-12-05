@@ -134,7 +134,12 @@ generates a separate telemetry alert, without an additional debounce. A delayed
 report below that threshold does not generate an outage/recovery pair. Fresh
 reports of Shizuku, cellular readiness, takeover or SIP readiness failures still
 use the 90-second handset-health confirmation window. Staleness cannot clear an
-existing runtime failure; recovery requires a fresh healthy report. Sanitized handset reports are retained for
+existing runtime failure; recovery requires a fresh healthy report.
+The legacy `cellular_ready` report field is composite gateway readiness and includes
+SIP readiness. A false value together with `sip_ready=false` must not be described
+as a separate SIM/carrier failure. Planned router restarts can legitimately remove
+SIP registrations; these outages are suppressed only when an explicit maintenance window is enabled.
+Sanitized handset reports are retained for
 7 days to correlate future incidents; no SMS content, numbers, tokens or contact
 addresses are stored in this history. This history starts when the feature is
 deployed and cannot explain older alerts retrospectively.
@@ -164,3 +169,22 @@ telemetry filtering, staleness, persistent
 debounce/recovery, login/CSRF/logout, and receipt confirmation/replay rejection.
 Also verify real TLS, the phone's independent telemetry, mobile layout, and a real
 Acrobits notification. An account registration test is not an audio call test.
+
+
+## Planned router maintenance
+
+The private web settings page can enable one daily window, using `Asia/Shanghai`
+(UTC+8) regardless of the browser/server timezone. The initial suggested times
+are 03:00–03:15, but new installations default to disabled. A window can cross
+midnight and must last 1–120 minutes. Settings persist in SQLite and the write API
+requires the existing login session and same-origin protection.
+
+Only confirmed Huawei SIP outages and handset reports of SIP-related readiness
+loss are silenced. Actual state transitions remain recorded and visible. Unknown
+states remain unknown. Shizuku, audio/takeover faults, PBX, iPhone and long telemetry
+gaps are not silenced. A reported outage from before maintenance can still send
+its recovery; an outage first suppressed during maintenance does not send an
+orphan recovery. If a confirmed outage persists beyond the window (or the rule is
+disabled), the next confirmed observation enqueues one alert. A monitor restart
+preserves this distinction. Normal confirmation delays still apply to a failure
+that begins just before the window ends. Maintenance does not reboot any device.

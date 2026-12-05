@@ -37,6 +37,8 @@
         <p class="footnote">推送代注册在线不等于 iPhone 当前在线。进入 iPhone 页面可验证实际收件。</p>
         <h2 class="section-label">服务</h2>
         <dl class="group rows"><div><dt>电话服务器</dt><dd id="pbx">—</dd></div><div><dt>状态监测</dt><dd id="monitor">—</dd></div><div><dt>待提交提醒</dt><dd id="queue">—</dd></div></dl>
+        <div class="group maintenance-entry"><a class="device-row" href="#settings"><span class="row-copy"><strong>计划维护</strong><small id="maintenance-summary">尚未启用</small></span><span class="chevron" aria-hidden="true">›</span></a></div>
+        <p id="maintenance-notice" class="footnote" hidden>正在计划维护：暂停华为 SIP 相关故障提醒，页面仍显示真实状态。维护结束后若仍异常，将补发提醒。</p>
         <details class="group history"><summary>最近状态变化 <span class="muted">7 天</span></summary><ol id="events"></ol></details>
         <p class="footnote">页面仅在前台自动刷新。状态检查不替代实际通话与收件测试。</p>
         <button id="logout" class="logout">退出登录</button>
@@ -60,6 +62,23 @@
         <h2 class="section-label">通知测试</h2>
         <div class="group verification"><div class="receipt"><span>最近实际收件确认</span><strong id="confirmed">尚未确认</strong></div><button id="test" class="secondary">发送测试通知</button><p class="footnote">查看 Acrobits 收到的六位确认码，再回到这里确认。仅证明当次送达。</p><form id="confirm-form"><label class="sr-only" for="code">六位确认码</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="六位确认码" required><button class="primary" type="submit">确认收到</button></form><p id="test-result" role="status"></p></div>
         <p class="footnote">异常持续约 90 秒后发送提醒，恢复后再次通知。iPhone 断网时，提醒可能在恢复连接后才收到。</p>
+      </section>
+      <section id="page-settings" class="page" aria-labelledby="settings-title" hidden>
+        <h1 id="settings-title" tabindex="-1">计划维护</h1>
+        <p class="subtitle">为路由器定时重启预留一段安静时间。</p>
+        <h2 class="section-label">每天重复 · 北京时间</h2>
+        <form id="maintenance-form">
+          <div class="group rows maintenance-fields">
+            <label class="setting-row" for="maintenance-enabled"><span>启用计划维护</span><input id="maintenance-enabled" type="checkbox" role="switch"></label>
+            <label class="setting-row" for="maintenance-start"><span>开始时间</span><input id="maintenance-start" type="time" value="03:00" required></label>
+            <label class="setting-row" for="maintenance-end"><span>结束时间</span><input id="maintenance-end" type="time" value="03:15" required></label>
+          </div>
+          <p class="footnote">使用北京时间（UTC+8），不随 iPhone 所在时区变化。可跨午夜，单次最长 2 小时。</p>
+          <button class="primary save-settings" type="submit">保存设置</button>
+          <p id="maintenance-result" class="footnote" role="status"></p>
+        </form>
+        <h2 class="section-label">维护期间</h2>
+        <div class="group maintenance-explanation"><p>暂停华为 SIP 链路及手机上报的关联 SIP 故障提醒。短暂断开并在维护期内恢复，不会发送成对通知。</p><p>网页仍显示、记录真实状态。维护结束后仍未恢复的已确认故障，会在下一次检查时提醒。</p><p>Shizuku、独立通话准备故障、服务器和 iPhone 异常照常提醒。此设置不会重启路由器，也不会修改手机设置。</p></div>
       </section>
     </div>
   </div>

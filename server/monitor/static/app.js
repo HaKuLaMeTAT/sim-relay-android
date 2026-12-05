@@ -2,12 +2,13 @@ const el = id => document.getElementById(id);
 const text = (id, value) => { el(id).textContent = value; };
 const when = n => n ? new Date(n * 1000).toLocaleString('zh-CN', {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}) : '尚未确认';
 let authenticated = false, timer = null, busy = false;
-const pages = ['home','huawei','iphone'];
+let maintenanceDirty = false;
+const pages = ['home','huawei','iphone','settings'];
 function navigate(focus = false) {
   const page = pages.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
   for (const name of pages) el('page-' + name).hidden = name !== page;
   el('back').hidden = page === 'home';
-  const title = {home:'SIM 中继',huawei:'华为网关',iphone:'iPhone'}[page];
+  const title = {home:'SIM 中继',huawei:'华为网关',iphone:'iPhone',settings:'计划维护'}[page];
   text('nav-title',title);
   document.title = 'SIM 中继 · ' + (page === 'home' ? '总览' : title);
   if (focus && authenticated) { el(page + '-title').focus({preventScroll:true}); window.scrollTo(0,0); }
@@ -30,6 +31,14 @@ function systemState(kind, title, description) {
 }
 function render(s) {
   el('request-error').hidden=true;
+  const maintenance=s.maintenance || {enabled:false,start:'03:00',end:'03:15',active:false};
+  text('maintenance-summary',maintenance.enabled?(maintenance.active?'维护进行中 · ':'每天 ')+maintenance.start+'–'+maintenance.end+' · 北京时间':'未启用');
+  el('maintenance-notice').hidden=!maintenance.active;
+  if (!maintenanceDirty) {
+    el('maintenance-enabled').checked=maintenance.enabled;
+    el('maintenance-start').value=maintenance.start;
+    el('maintenance-end').value=maintenance.end;
+  }
   const checked=s.monitor_fresh, pbx=checked && s.pbx, g=s.gateway, i=s.iphone;
   const h=s.handset_fresh ? s.handset : null;
   const gs=g.probe_state || (g.reachable?'reachable':'unknown');
@@ -54,7 +63,7 @@ function render(s) {
   text('gateway-link',!pbx?'未知':g.reachable?'可达'+(g.rtt_ms==null?'':' · '+g.rtt_ms+' ms'):gs==='missing'?'无有效注册':gs==='unreachable'?'注册仍在 · 探测未通过':'注册仍在 · 探测未知');
   text('shizuku',h?(h.shizuku==='CONNECTED'?'已连接':'未就绪'):'未知');
   text('takeover',h?(h.takeover?'已开启':'已暂停'):'未知');
-  text('sim',h?(h.sim_count+' 张 · '+(h.cellular_ready?'已准备':'待检查')):'未知');
+  text('sim',h?(h.sim_count+' 张 · '+(h.cellular_ready?'已准备':!h.sip_ready?'等待 SIP 就绪':'通话准备待检查')):'未知');
   text('sms-enabled',h?(h.sms_enabled?'已开启':'未开启'):'未知');
   text('sms',h?h.pending_sms+' 条':'未知');
   text('battery',h?h.battery+'%'+(h.charging?' · 充电中':''):'未知');
@@ -98,5 +107,14 @@ el('logout').addEventListener('click',async()=>{try{await api('logout',{});showL
 el('test').addEventListener('click',async()=>{el('test').disabled=true;try{await api('test',{});text('test-result','测试已排队。请查看 Acrobits 通知中的六位确认码；提交成功不代表已送达。');}catch(error){text('test-result',error.message);}finally{el('test').disabled=false;}});
 el('confirm-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.submitter;button.disabled=true;try{await api('confirm',{code:el('code').value});el('code').value='';text('test-result','已记录这次实机收件确认。');await refresh();}catch(error){text('test-result',error.message);}finally{button.disabled=false;}});
 window.addEventListener('hashchange',()=>navigate(true));
+el('maintenance-form').addEventListener('input',()=>{maintenanceDirty=true;text('maintenance-result','尚未保存');});
+el('maintenance-form').addEventListener('submit',async event=>{
+  event.preventDefault();const button=event.submitter;button.disabled=true;
+  try {
+    await api('maintenance',{enabled:el('maintenance-enabled').checked,start:el('maintenance-start').value,end:el('maintenance-end').value});
+    maintenanceDirty=false;text('maintenance-result','已保存。下一次状态检查起生效。');await refresh();
+  } catch(error) {text('maintenance-result',error.message);}
+  finally {button.disabled=false;}
+});
 document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh();});
 navigate(); refresh();

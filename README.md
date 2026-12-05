@@ -209,11 +209,15 @@ the app, generated PJSIP bindings. Unit tests cannot verify carrier audio.
 ## Remote status and notifications
 
 The private dashboard uses an iOS-style layout with grouped lists, back navigation,
-light/dark appearance and three separate pages:
+light/dark appearance and separate pages:
 
 - **Overview:** overall monitored system health, device links, server status and recent events.
 - **Huawei gateway:** SIP, Shizuku, SIM readiness, SMS queue, battery and last report.
 - **iPhone:** direct/push registration and the notification receipt test.
+- **Planned maintenance:** configure a daily router-restart window in Beijing time.
+  SIP-related Huawei alerts pause during the window; live status/history remain
+  visible, and confirmed outages that persist after it ends are reported.
+  Shizuku and other independent faults remain monitored. Disabled by default.
 
 When relevant state is unchanged, Android reports every **30 minutes**; state
 changes trigger an earlier report on the next check. Reports become stale after
