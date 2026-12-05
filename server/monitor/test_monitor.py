@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from http.server import ThreadingHTTPServer
 
-from monitor import Monitor, Handler, Store, contact_summary, endpoint_policy, password_hash, validate_telemetry
+from monitor import Monitor, Handler, Store, contact_summary, endpoint_policy, handset_condition, password_hash, validate_telemetry
 
 
 class StateTests(unittest.TestCase):
@@ -146,6 +146,35 @@ class StateTests(unittest.TestCase):
         data['sip_ready'] = 'false'
         with self.assertRaises(ValueError):
             validate_telemetry(data)
+
+    def test_handset_alert_explains_delay_or_specific_runtime_failure(self):
+        report = dict(received_at=100, shizuku='CONNECTED', takeover=True, cellular_ready=True, sip_ready=True)
+        self.assertTrue(handset_condition(report, 1000)[0])
+        healthy, reason = handset_condition(report, 2200)
+        self.assertFalse(healthy)
+        self.assertIn('35 分钟未上报', reason)
+        report.update(received_at=2200, shizuku='DISCONNECTED', sip_ready=False)
+        healthy, reason = handset_condition(report, 2201)
+        self.assertFalse(healthy)
+        self.assertIn('Shizuku 未连接', reason)
+        self.assertIn('SIP 未就绪', reason)
+        self.assertNotIn('未上报', reason)
+
+    def test_report_history_is_sanitized_and_expires_after_seven_days(self):
+        data = dict(version=1, takeover=True, sip_ready=True, cellular_ready=True, audio_ready=True,
+                    charging=True, sms_enabled=True, battery=80, pending_sms=0, uptime_seconds=60,
+                    sim_count=1, shizuku='CONNECTED', password='private', body='private')
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / 'status.db'))
+            store.receive_report(data, 100)
+            saved = json.loads(store.db.execute('SELECT report FROM telemetry').fetchone()[0])
+            self.assertNotIn('password', saved)
+            self.assertNotIn('body', saved)
+            self.assertEqual(100, saved['received_at'])
+            self.assertEqual(saved, store.get('handset'))
+            store.prune(7 * 86400 + 101)
+            self.assertEqual(0, store.db.execute('SELECT count(*) FROM telemetry').fetchone()[0])
+            store.db.close()
 
 
 class HttpTests(unittest.TestCase):

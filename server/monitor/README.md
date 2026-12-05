@@ -129,6 +129,12 @@ addresses or credentials. Queued alerts are kept for up to 24 hours. Restarting
 the monitor preserves alert state and its outbox, but unobserved time is not
 counted as continuous failure.
 
+Handset alerts distinguish stale reports from Shizuku, cellular readiness,
+takeover and SIP readiness failures. Sanitized handset reports are retained for
+7 days to correlate future incidents; no SMS content, numbers, tokens or contact
+addresses are stored in this history. This history starts when the feature is
+deployed and cannot explain older alerts retrospectively.
+
 AMI acceptance marks a notification as submitted, not delivered. There is no
 automatic device delivery receipt. A crash after handoff can cause a duplicate,
 and a stale SIPIS/client Contact can accept a submission that never reaches the

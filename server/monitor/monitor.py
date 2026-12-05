@@ -127,6 +127,21 @@ def validate_telemetry(data):
     return clean
 
 
+def handset_condition(report, now):
+    if now - report['received_at'] >= HANDSET_STALE_SECONDS:
+        return False, '手机详细状态超过 35 分钟未上报；这不等于 SIP 链路已掉线。'
+    problems = []
+    if report['shizuku'] != 'CONNECTED':
+        problems.append('Shizuku 未连接')
+    if not report['cellular_ready']:
+        problems.append('蜂窝通话未就绪')
+    if not report['takeover']:
+        problems.append('网关接管已关闭')
+    if not report['sip_ready']:
+        problems.append('手机报告 SIP 未就绪')
+    return (False, '手机最新上报：' + '；'.join(problems) + '。') if problems else (True, '已收到有效手机上报，网关准备状态正常。')
+
+
 class Store:
     def __init__(self, path):
         self.lock = threading.RLock()
@@ -139,6 +154,7 @@ class Store:
         CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, at REAL, body TEXT, submitted REAL, retry REAL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, expires REAL);
         CREATE TABLE IF NOT EXISTS observations (id INTEGER PRIMARY KEY, at REAL, name TEXT, state TEXT, contacts INTEGER, rtt_ms REAL);
+        CREATE TABLE IF NOT EXISTS telemetry (id INTEGER PRIMARY KEY, at REAL, report TEXT NOT NULL);
         ''')
         if 'reason' not in {row[1] for row in self.db.execute('PRAGMA table_info(events)')}:
             self.db.execute("ALTER TABLE events ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
@@ -152,6 +168,15 @@ class Store:
     def set(self, key, value):
         with self.lock, self.db:
             self.db.execute('INSERT OR REPLACE INTO kv VALUES(?,?)', (key, json.dumps(value)))
+
+    def receive_report(self, data, now):
+        # Persist only the validated, non-sensitive fields, for incident timelines.
+        report = validate_telemetry(data)
+        report['received_at'] = now
+        encoded = json.dumps(report)
+        with self.lock, self.db:
+            self.db.execute('INSERT OR REPLACE INTO kv VALUES(?,?)', ('handset', encoded))
+            self.db.execute('INSERT INTO telemetry(at,report) VALUES(?,?)', (now, encoded))
 
     def record_probe(self, name, summary, now):
         # Keep only state transitions, without contact addresses or credentials.
@@ -201,6 +226,7 @@ class Store:
             self.db.execute('DELETE FROM sessions WHERE expires<?', (now,))
             self.db.execute('DELETE FROM events WHERE at<?', (now - 7 * 86400,))
             self.db.execute('DELETE FROM observations WHERE at<?', (now - 7 * 86400,))
+            self.db.execute('DELETE FROM telemetry WHERE at<?', (now - 7 * 86400,))
             self.db.execute('DELETE FROM outbox WHERE at<?', (now - 86400,))
 
 
@@ -251,9 +277,8 @@ class Monitor:
             self.store.observe(name, healthy, now, debounce=debounce, recovery=recovery, reason=reason)
         report = self.store.get('handset')
         if report:
-            fresh = now - report['received_at'] < HANDSET_STALE_SECONDS
-            healthy = fresh and report['shizuku'] == 'CONNECTED' and report['cellular_ready'] and report['takeover'] and report['sip_ready']
-            self.store.observe('handset', healthy, now)
+            healthy, reason = handset_condition(report, now)
+            self.store.observe('handset', healthy, now, reason=reason)
         try:
             if manager and observation['pbx'] and observation['iphone']['reachable']:
                 with self.store.lock:
@@ -345,9 +370,7 @@ class Handler(BaseHTTPRequestHandler):
                 token = self.headers.get('Authorization', '').removeprefix('Bearer ')
                 if not hmac.compare_digest(token, config['agent_token']):
                     return self.send(401, {'error': 'Unauthorized'})
-                report = validate_telemetry(data)
-                report['received_at'] = time.time()
-                self.monitor.store.set('handset', report)
+                self.monitor.store.receive_report(data, time.time())
                 return self.send(200, {'accepted': True})
             if self.headers.get('Origin') != config['public_url'] or self.headers.get('X-SIM-Relay') != '1':
                 return self.send(403, {'error': 'Invalid origin'})

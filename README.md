@@ -101,6 +101,10 @@ device reports are not presented here as tests of this fork.
    fork, open **SIM 中继**, and grant its Shizuku and requested phone/SMS/notification
    permissions. Run only one gateway app's takeover at a time.
 3. Allow the gateway and Shizuku under the phone's background/power settings.
+   On HarmonyOS 4.3 and earlier, enable **Stay connected while asleep** under
+   **Settings > Battery > More battery settings**, and keep power saving off.
+   A foreground service and Doze exemption alone do not guarantee Wi-Fi stays
+   connected. See [Huawei's standby-network guidance](https://consumer.huawei.com/cn/support/content/zh-cn00413178/).
    After reboot, restart non-root Shizuku, open SIM Relay and check readiness.
    This is not an unattended boot solution.
 4. For the tested Mate 40 Pro, use direct audio method 2 and disable global

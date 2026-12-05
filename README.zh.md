@@ -92,8 +92,11 @@ Acrobits 客户端是独立产品，不包含在本仓库中。其他 SIP 客户
 2. 安装并启动 [Shizuku](https://github.com/RikkaApps/Shizuku)，安装本分支构建的应用，
    打开「SIM 中继」，按提示授予 Shizuku、电话、短信及通知等权限。
    同一时刻只运行一个网关应用的通话接管。
-3. 在系统电量／后台管理中允许网关和 Shizuku 运行。手机重启后，重新启动非 root Shizuku，
-   再打开 SIM 中继检查就绪状态；当前不是无人值守开机恢复方案。
+3. 在系统电量／后台管理中允许网关和 Shizuku 运行。
+   核对网络待机设置：HarmonyOS 4.3 及以下版本，在「设置 → 电池 → 更多电池设置」开启
+   **休眠时始终保持网络连接**，保持省电模式关闭。前台服务和 Doze 白名单并不保证 WLAN
+   始终连接，参见[华为熄屏断网说明](https://consumer.huawei.com/cn/support/content/zh-cn00413178/)。
+   手机重启后，重新启动非 root Shizuku，再打开 SIM 中继检查就绪状态；当前不是无人值守开机恢复方案。
 4. 已测试的 Mate 40 Pro 使用直通音频 method 2，并关闭全局麦克风静音和听筒静音。
    请先阅读 [Mate 40 音频说明](docs/MATE40_AUDIO_COMPAT.md)。麦克风静音默认**开启**，
    关闭属于主动选择的适配措施，必须实测本机环境声是否被隔离。
