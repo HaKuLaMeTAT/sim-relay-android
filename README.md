@@ -196,12 +196,28 @@ uses `vsa.signing.*` in private Gradle properties; without them, release APKs ar
 ./gradlew :sip:test :gateway:test
 ./gradlew :telephony:testDebugUnitTest :app:testDebugUnitTest
 (cd server/sms-relay && python3 -m unittest -v)
+(cd server/monitor && python3 -m unittest -v)
 ```
 
 The first command needs no native build. Android/app tests need the SDK and, for
 the app, generated PJSIP bindings. Unit tests cannot verify carrier audio.
 
-## Privacy and references
+## Remote status and notifications
+
+The private dashboard uses an iOS-style layout with grouped lists, back navigation,
+light/dark appearance and three separate pages:
+
+- **Overview:** overall monitored system health, device links, server status and recent events.
+- **Huawei gateway:** SIP, Shizuku, SIM readiness, SMS queue, battery and last report.
+- **iPhone:** direct/push registration and the notification receipt test.
+
+When relevant state is unchanged, Android reports every **30 minutes**; state
+changes trigger an earlier report on the next check. Reports become stale after
+**35 minutes**. Server-side SIP checks remain independent, so a longer handset
+report interval does not slow SIP monitoring. A missing-report alert can take
+about 36.5 minutes, including the 90-second failure confirmation window.
+No new wake locks or exact alarms are added. The page refreshes every 30 seconds
+while visible and pauses automatic refresh in the background.
 
 The optional [private status dashboard](server/monitor/README.md) combines
 server-side SIP checks with independent Android HTTPS reports. SIPIS registration
@@ -209,6 +225,11 @@ is labeled separately from direct client registration; neither proves that the
 iPhone currently has connectivity or notification permission. A user-confirmed
 test message records actual receipt at that moment. The dashboard requires its
 own login and adds no browser background polling or carrier SMS sending.
+
+See the [monitor deployment guide](server/monitor/README.md) for setup, alerts,
+authentication and delivery limitations.
+
+## Privacy and references
 
 Examples use placeholder hosts and credentials. Keep real SIP passwords, signing
 keys, exported settings, SMS databases, logs and private infrastructure notes out

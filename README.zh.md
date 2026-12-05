@@ -176,17 +176,33 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :sip:test :gateway:test
 ./gradlew :telephony:testDebugUnitTest :app:testDebugUnitTest
 (cd server/sms-relay && python3 -m unittest -v)
+(cd server/monitor && python3 -m unittest -v)
 ```
 
 第一条命令不需要原生库构建。Android／应用测试需要 SDK，应用测试还需要生成的 PJSIP
 绑定。单元测试不能代替真实运营商通话验证。
 
-## 隐私与参考文档
+## 远程状态与通知
+
+私有状态网页采用 iOS 风格的分组列表、返回导航与浅色／深色外观，内容分成三个独立页面：
+
+- **总览**：已监测系统的整体运行状态、设备入口、服务器状态及最近事件。
+- **华为网关**：SIP、Shizuku、SIM 准备状态、短信队列、电量和最近上报时间。
+- **iPhone**：客户端直接注册、推送代注册及通知实机收件测试。
+
+手机相关状态不变时每 **30 分钟**上报一次；状态变化后，在下一次检查时提前上报。
+超过 **35 分钟**未收到上报时，将手机详细状态标记为过期。服务器仍独立检查 SIP，
+延长手机上报间隔不会降低 SIP 检查频率。单纯停止上报的提醒，加上 90 秒异常确认窗口，
+可能需要约 36.5 分钟。未新增唤醒锁或精确闹钟；网页在前台每 30 秒刷新，进入后台后暂停自动刷新。
 
 可选的[私有状态网页](server/monitor/README.md)结合服务器 SIP 探测和 Android 独立 HTTPS
 上报。页面区分 iPhone 客户端直接注册与 SIPIS 推送代注册，两者都不代表手机当前一定
 联网或允许通知。用户输入测试通知中的确认码，才能记录当次实机收件。网页使用独立口令，
 不进行浏览器后台轮询，也不发送运营商短信。
+
+部署、异常／恢复提醒、身份验证与送达限制见[监测服务说明](server/monitor/README.md)。
+
+## 隐私与参考文档
 
 示例只使用占位域名和凭据。真实 SIP 密码、签名密钥、配置导出、短信数据库、日志和私有
 部署笔记不要提交到 Git。**配置导出文件包含明文 SIP 密码。**服务器短信数据库含短信正文，
