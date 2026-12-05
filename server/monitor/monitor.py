@@ -78,14 +78,34 @@ class Ami:
         self.sock.close()
 
 
-def contact_summary(contacts, endpoint):
+def contact_summary(contacts, endpoint, now=None):
+    now = time.time() if now is None else now
     rows = [c for c in contacts if c.get('Endpoint') == endpoint]
-    live = [c for c in rows if c.get('Status') == 'Reachable']
+    # Expired dynamic contacts must not count as a valid registration, even if
+    # Asterisk has not removed their last successful qualification result yet.
+    active = [c for c in rows if not str(c.get('ExpirationTime', '')).isdigit()
+              or int(c['ExpirationTime']) == 0 or int(c['ExpirationTime']) > now]
+    live = [c for c in active if c.get('Status') == 'Reachable']
+    state = ('reachable' if live else 'missing' if not active else
+             'unreachable' if all(c.get('Status') == 'Unreachable' for c in active) else 'unknown')
     push = any('sipis' in c.get('UserAgent', '').lower() for c in live)
     direct = any('sipis' not in c.get('UserAgent', '').lower() for c in live)
     rtt = [float(c['RoundtripUsec']) / 1000 for c in live if c.get('RoundtripUsec', '').replace('.', '', 1).isdigit()]
-    return dict(reachable=bool(live), contacts=len(rows), push=push, direct=direct,
+    return dict(reachable=bool(live), registered=bool(active), probe_state=state,
+                contacts=len(active), push=push, direct=direct,
                 rtt_ms=round(min(rtt), 1) if rtt else None)
+
+
+def endpoint_policy(summary, name):
+    state = summary.get('probe_state', 'unknown')
+    healthy = True if state == 'reachable' else False if state in ('missing', 'unreachable') else None
+    debounce = 300 if name == 'gateway' and state == 'unreachable' else 90
+    recovery = 60 if name == 'gateway' else 15
+    reason = {'reachable': '服务器已重新确认 SIP 探测可达。',
+              'missing': '服务器未找到有效 SIP 注册，持续至少 90 秒。',
+              'unreachable': f'注册记录仍在，但 SIP 探测持续至少 {debounce} 秒未通过；不代表手机程序已停止。',
+              'unknown': 'SIP 探测状态未知，暂不能判断链路是否可达。'}[state]
+    return healthy, debounce, recovery, reason
 
 
 def validate_telemetry(data):
@@ -118,7 +138,11 @@ class Store:
         CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at REAL, name TEXT, healthy INTEGER);
         CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, at REAL, body TEXT, submitted REAL, retry REAL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, expires REAL);
+        CREATE TABLE IF NOT EXISTS observations (id INTEGER PRIMARY KEY, at REAL, name TEXT, state TEXT, contacts INTEGER, rtt_ms REAL);
         ''')
+        if 'reason' not in {row[1] for row in self.db.execute('PRAGMA table_info(events)')}:
+            self.db.execute("ALTER TABLE events ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
+            self.db.commit()
 
     def get(self, key, default=None):
         with self.lock:
@@ -129,28 +153,42 @@ class Store:
         with self.lock, self.db:
             self.db.execute('INSERT OR REPLACE INTO kv VALUES(?,?)', (key, json.dumps(value)))
 
-    def observe(self, name, healthy, now, debounce=90):
+    def record_probe(self, name, summary, now):
+        # Keep only state transitions, without contact addresses or credentials.
+        value = dict(state=summary.get('probe_state', 'unknown'), contacts=summary.get('contacts', 0))
+        with self.lock, self.db:
+            if self.get('probe:' + name) != value:
+                self.db.execute('INSERT INTO observations(at,name,state,contacts,rtt_ms) VALUES(?,?,?,?,?)',
+                                (now, name, value['state'], value['contacts'], summary.get('rtt_ms')))
+                self.set('probe:' + name, value)
+
+    def observe(self, name, healthy, now, debounce=90, recovery=15, reason=''):
         """Unknown observations never produce a false endpoint-down event."""
         if healthy is None:
             with self.lock:
                 state = self.get('watch:' + name)
                 if state:
-                    state.update(candidate=None, since=now)
+                    state.update(candidate=None, since=now, observed_at=now)
                     self.set('watch:' + name, state)
             return
         with self.lock, self.db:
             state = self.get('watch:' + name)
             if state is None:
-                self.set('watch:' + name, dict(stable=True, candidate=healthy, since=now))
+                self.set('watch:' + name, dict(stable=True, candidate=healthy, since=now,
+                                             observed_at=now, candidate_reason=reason))
                 return
-            if state['candidate'] != healthy:
+            gap = now - state.get('observed_at', now)
+            if (state['candidate'] != healthy or state.get('candidate_reason', '') != reason
+                    or gap > 60 or gap < 0):
                 state.update(candidate=healthy, since=now)
-            if state['stable'] != healthy and now - state['since'] >= (15 if healthy else debounce):
+            state.update(observed_at=now, candidate_reason=reason)
+            if state['stable'] != healthy and now - state['since'] >= (recovery if healthy else debounce):
                 state['stable'] = healthy
-                self.db.execute('INSERT INTO events(at,name,healthy) VALUES(?,?,?)', (now, name, healthy))
+                self.db.execute('INSERT INTO events(at,name,healthy,reason) VALUES(?,?,?,?)', (now, name, healthy, reason))
                 labels = {'gateway': '华为 SIP 链路', 'handset': '华为网关状态', 'iphone': 'iPhone SIP / 推送注册', 'pbx': '电话服务器'}
                 when = time.strftime('%m-%d %H:%M', time.localtime(now))
-                body = f"SIM 中继 · {'已恢复' if healthy else '异常'}\n{labels[name]}\n发生时间：{when}\n打开状态页查看详情。iPhone 代注册在线不等于实机收到通知。"
+                detail = ('\n' + reason) if reason else ''
+                body = f"SIM 中继 · {'已恢复' if healthy else '异常'}\n{labels[name]}\n发生时间：{when}{detail}\n打开状态页查看详情。iPhone 代注册在线不等于实机收到通知。"
                 self.enqueue(body, now)
             self.set('watch:' + name, state)
 
@@ -162,6 +200,7 @@ class Store:
         with self.lock, self.db:
             self.db.execute('DELETE FROM sessions WHERE expires<?', (now,))
             self.db.execute('DELETE FROM events WHERE at<?', (now - 7 * 86400,))
+            self.db.execute('DELETE FROM observations WHERE at<?', (now - 7 * 86400,))
             self.db.execute('DELETE FROM outbox WHERE at<?', (now - 86400,))
 
 
@@ -186,7 +225,8 @@ class Monitor:
         challenge = self.store.get('challenge')
         result['test_pending'] = bool(challenge and challenge['expires'] > now)
         with self.store.lock:
-            result['events'] = [dict(row) for row in self.store.db.execute('SELECT at,name,healthy FROM events ORDER BY id DESC LIMIT 12')]
+            result['events'] = [dict(row) for row in self.store.db.execute('SELECT at,name,healthy,reason FROM events ORDER BY id DESC LIMIT 12')]
+            result['gateway_alert_confirmed'] = self.store.get('watch:gateway', {}).get('stable') is False
             result['notification_queue'] = self.store.db.execute('SELECT count(*) FROM outbox WHERE submitted IS NULL AND at>?', (now - 86400,)).fetchone()[0]
         return result
 
@@ -205,7 +245,10 @@ class Monitor:
             self.observation = observation
         self.store.observe('pbx', observation['pbx'], now)
         for name in ('gateway', 'iphone'):
-            self.store.observe(name, observation[name].get('reachable') if observation['pbx'] else None, now)
+            summary = observation[name] if observation['pbx'] else {}
+            self.store.record_probe(name, summary, now)
+            healthy, debounce, recovery, reason = endpoint_policy(summary, name)
+            self.store.observe(name, healthy, now, debounce=debounce, recovery=recovery, reason=reason)
         report = self.store.get('handset')
         if report:
             fresh = now - report['received_at'] < HANDSET_STALE_SECONDS

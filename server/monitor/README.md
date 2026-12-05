@@ -108,11 +108,26 @@ Shizuku after a reboot and does not guarantee pre-unlock operation.
 
 ## Alerts and delivery limits
 
-The server polls every 15 seconds. A bad state must persist for 90 seconds before
-an alert; recovery must persist for 15 seconds. Unknown PBX observations interrupt
-endpoint debounce rather than fabricating endpoint failures. State history is
-retained for 7 days, queued alerts for up to 24 hours. Restarting the monitor
-preserves debounce state and its outbox in SQLite.
+The server polls every 15 seconds. Qualification and registration are evaluated
+separately; a registration record is never treated as proof of reachability.
+
+- Huawei with a valid registration but failed OPTIONS qualification: alert only
+  after 5 continuous minutes. The page shows a pending warning before confirmation.
+- Missing/expired Huawei registration: alert after 90 continuous seconds.
+- Huawei recovery: require 60 continuous seconds of reachability. A transient
+  failure that never generated an alert does not generate a recovery notification.
+- Unknown/NonQualified contacts or unavailable PBX observations: mark unknown and
+  interrupt the endpoint confirmation window; do not fabricate a disconnect.
+- Other confirmed failures keep the 90-second window; iPhone/PBX/handset recovery
+  keeps the 15-second window. A poll gap over 60 seconds resets confirmation.
+
+An old healthy handset report cannot override failed server-side qualification.
+The phone report interval remains 30 minutes with a 35-minute stale threshold.
+Alert messages and web history include the detected failure reason. Sanitized
+probe transitions (state, contact count, RTT) are retained for 7 days without
+addresses or credentials. Queued alerts are kept for up to 24 hours. Restarting
+the monitor preserves alert state and its outbox, but unobserved time is not
+counted as continuous failure.
 
 AMI acceptance marks a notification as submitted, not delivered. There is no
 automatic device delivery receipt. A crash after handoff can cause a duplicate,
@@ -133,7 +148,9 @@ cd server/monitor
 python3 -m unittest -v
 ```
 
-Tests cover registration classification, telemetry filtering, staleness, persistent
+Tests cover registration versus qualification, short/long probe failures, stable
+recovery, missing registration, observation gaps, privacy of transition history,
+telemetry filtering, staleness, persistent
 debounce/recovery, login/CSRF/logout, and receipt confirmation/replay rejection.
 Also verify real TLS, the phone's independent telemetry, mobile layout, and a real
 Acrobits notification. An account registration test is not an audio call test.

@@ -216,6 +216,10 @@ changes trigger an earlier report on the next check. Reports become stale after
 **35 minutes**. Server-side SIP checks remain independent, so a longer handset
 report interval does not slow SIP monitoring. A missing-report alert can take
 about 36.5 minutes, including the 90-second failure confirmation window.
+For Huawei, failed SIP qualification with a valid registration requires 5 continuous
+minutes before an alert; a missing registration still requires 90 seconds. Recovery
+requires 60 seconds of reachability. Unknown states interrupt confirmation and
+remain visibly unknown. Notifications include the failure reason.
 No new wake locks or exact alarms are added. The page refreshes every 30 seconds
 while visible and pauses automatic refresh in the background.
 

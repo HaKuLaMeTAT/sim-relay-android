@@ -49,6 +49,7 @@
         <h2 class="section-label">手机</h2>
         <dl class="group rows"><div><dt>电量</dt><dd id="battery">—</dd></div><div><dt>最近启动</dt><dd id="boot">—</dd></div><div><dt>最近上报</dt><dd id="handset-time">—</dd></div><div><dt>定期上报</dt><dd>30 分钟</dd></div></dl>
         <p class="footnote">状态变化时提前上报。35 分钟未收到上报后，手机详细状态标记为过期；SIP 连接仍由服务器独立检查。电量和运行状态以最近上报为准。</p>
+        <p class="footnote">注册仍在但探测失败：持续 5 分钟后提醒；有效注册丢失：持续 90 秒后提醒。连续可达 60 秒后确认恢复。未知状态不直接算掉线。</p>
       </section>
       <section id="page-iphone" class="page" aria-labelledby="iphone-title" hidden>
         <h1 id="iphone-title" tabindex="-1">iPhone</h1>

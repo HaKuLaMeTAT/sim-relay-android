@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from http.server import ThreadingHTTPServer
 
-from monitor import Monitor, Handler, Store, contact_summary, password_hash, validate_telemetry
+from monitor import Monitor, Handler, Store, contact_summary, endpoint_policy, password_hash, validate_telemetry
 
 
 class StateTests(unittest.TestCase):
@@ -30,11 +30,15 @@ class StateTests(unittest.TestCase):
             store = Store(path)
             store.observe('gateway', True, 0)
             store.observe('gateway', False, 10)
+            store.observe('gateway', False, 40)
+            store.observe('gateway', False, 70)
             store.observe('gateway', False, 80)
             self.assertEqual(0, store.db.execute('SELECT count(*) FROM events').fetchone()[0])
             store.observe('gateway', None, 90)
             store.observe('gateway', False, 101)
             self.assertEqual(0, store.db.execute('SELECT count(*) FROM events').fetchone()[0])
+            store.observe('gateway', False, 131)
+            store.observe('gateway', False, 161)
             store.observe('gateway', False, 192)
             store.db.close()
             store = Store(path)
@@ -52,6 +56,84 @@ class StateTests(unittest.TestCase):
             store.observe('iphone', None, 0)
             store.observe('iphone', None, 1000)
             self.assertIsNone(store.get('watch:iphone'))
+            store.db.close()
+
+    def test_registration_and_qualification_are_distinct(self):
+        for status, expected, health in [('Reachable', 'reachable', True),
+                ('Unreachable', 'unreachable', False), ('Unknown', 'unknown', None),
+                ('NonQualified', 'unknown', None)]:
+            summary = contact_summary([dict(Endpoint='mate40', Status=status, ExpirationTime='200')], 'mate40', now=100)
+            self.assertTrue(summary['registered'])
+            self.assertEqual(expected, summary['probe_state'])
+            self.assertIs(health, endpoint_policy(summary, 'gateway')[0])
+        expired = contact_summary([dict(Endpoint='mate40', Status='Reachable', ExpirationTime='99')], 'mate40', now=100)
+        self.assertEqual('missing', expired['probe_state'])
+        self.assertFalse(expired['reachable'])
+        self.assertFalse(expired['registered'])
+
+    def apply_probe(self, store, state, at):
+        healthy, delay, recovery, reason = endpoint_policy({'probe_state': state}, 'gateway')
+        store.observe('gateway', healthy, at, debounce=delay, recovery=recovery, reason=reason)
+
+    def test_short_probe_failure_sends_no_outage_or_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / 'status.db'))
+            self.apply_probe(store, 'reachable', 0)
+            for at in range(30, 211, 30):
+                self.apply_probe(store, 'unreachable', at)
+            for at in range(240, 331, 30):
+                self.apply_probe(store, 'reachable', at)
+            self.assertEqual(0, store.db.execute('SELECT count(*) FROM outbox').fetchone()[0])
+            store.db.close()
+
+    def test_persistent_probe_failure_and_stable_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / 'status.db'))
+            self.apply_probe(store, 'reachable', 0)
+            for at in range(30, 331, 30):
+                self.apply_probe(store, 'unreachable', at)
+            self.assertEqual(1, store.db.execute('SELECT count(*) FROM outbox').fetchone()[0])
+            self.assertIn('注册记录仍在', store.db.execute('SELECT reason FROM events').fetchone()[0])
+            self.apply_probe(store, 'reachable', 360)
+            self.apply_probe(store, 'unreachable', 390)
+            self.assertEqual(1, store.db.execute('SELECT count(*) FROM outbox').fetchone()[0])
+            for at in (420, 450, 480):
+                self.apply_probe(store, 'reachable', at)
+            self.assertEqual([0, 1], [r[0] for r in store.db.execute('SELECT healthy FROM events ORDER BY id')])
+            store.db.close()
+
+    def test_missing_registration_still_alerts_after_ninety_seconds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / 'status.db'))
+            self.apply_probe(store, 'reachable', 0)
+            for at in (30, 60, 90):
+                self.apply_probe(store, 'missing', at)
+            self.assertEqual(0, store.db.execute('SELECT count(*) FROM events').fetchone()[0])
+            self.apply_probe(store, 'missing', 120)
+            self.assertIn('未找到有效 SIP 注册', store.db.execute('SELECT reason FROM events').fetchone()[0])
+            store.db.close()
+
+    def test_observation_gap_does_not_count_as_continuous_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / 'status.db'))
+            self.apply_probe(store, 'reachable', 0)
+            self.apply_probe(store, 'missing', 10)
+            self.apply_probe(store, 'missing', 500)
+            self.assertEqual(0, store.db.execute('SELECT count(*) FROM events').fetchone()[0])
+            for at in (530, 560, 590):
+                self.apply_probe(store, 'missing', at)
+            self.assertEqual(1, store.db.execute('SELECT count(*) FROM events').fetchone()[0])
+            store.db.close()
+
+    def test_probe_history_only_records_changes_without_private_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / 'status.db'))
+            summary = dict(probe_state='unreachable', contacts=1, rtt_ms=None, Uri='private-address')
+            store.record_probe('gateway', summary, 0)
+            store.record_probe('gateway', summary, 15)
+            self.assertEqual(1, store.db.execute('SELECT count(*) FROM observations').fetchone()[0])
+            self.assertNotIn('private-address', str(store.get('probe:gateway')))
+            self.assertNotIn('Uri', dict(store.db.execute('SELECT * FROM observations').fetchone()))
             store.db.close()
 
     def test_telemetry_discards_private_fields_and_rejects_bad_types(self):
