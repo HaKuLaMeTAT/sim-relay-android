@@ -4,6 +4,7 @@ import android.app.role.RoleManager
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
@@ -494,6 +495,7 @@ class GatewayRuntimeLifecycleTest {
             `when`(context.packageName).thenReturn("gateway")
             val smsPreferences = mock(android.content.SharedPreferences::class.java)
             `when`(context.getSharedPreferences("sms-relay", Context.MODE_PRIVATE)).thenReturn(smsPreferences)
+            `when`(context.getSharedPreferences("status-monitor", Context.MODE_PRIVATE)).thenReturn(mock(SharedPreferences::class.java))
             `when`(smsPreferences.getString("target", "sms")).thenReturn("sms")
             val pm = mock(PackageManager::class.java)
             `when`(context.packageManager).thenReturn(pm)

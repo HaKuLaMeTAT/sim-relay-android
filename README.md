@@ -38,6 +38,7 @@ credentials or server addresses. The app UI is currently Chinese; documentation 
 | SMS history | Persistent phone queue; accepted records retained for 7 days, pending records until success. No import of old system SMS. |
 | iPhone background use | Acrobits Softphone locked-screen calls and SMS notifications tested; requires its SIPIS service and Apple APNs. |
 | Management | Overview, SMS, connection, device and logs tabs; SIM selection and expandable audio controls. |
+| Remote status | Private web dashboard for gateway health and iPhone direct/push registrations, with Acrobits outage/recovery alerts and manual notification receipt verification. |
 
 Only **one cellular call at a time** is supported. A corporate short code must
 be available on the gateway SIM's carrier plan. The supplied routes do not add
@@ -161,7 +162,7 @@ it does not measure isolation.
 ## Build from source
 
 Use the maintained `mate40-audio-compat` branch. The tested fork build is
-`0.4.3-mate40-dev-sms2`, package `io.github.sparkcyf.voicesipagent.fork`.
+`0.4.3-mate40-dev-monitor1`, package `io.github.sparkcyf.voicesipagent.fork`.
 The repository rename does not change the Android application ID.
 
 Requirements: JDK 21, Android SDK platform 37, NDK r28c (`28.2.13676358`), and
@@ -201,6 +202,13 @@ The first command needs no native build. Android/app tests need the SDK and, for
 the app, generated PJSIP bindings. Unit tests cannot verify carrier audio.
 
 ## Privacy and references
+
+The optional [private status dashboard](server/monitor/README.md) combines
+server-side SIP checks with independent Android HTTPS reports. SIPIS registration
+is labeled separately from direct client registration; neither proves that the
+iPhone currently has connectivity or notification permission. A user-confirmed
+test message records actual receipt at that moment. The dashboard requires its
+own login and adds no browser background polling or carrier SMS sending.
 
 Examples use placeholder hosts and credentials. Keep real SIP passwords, signing
 keys, exported settings, SMS databases, logs and private infrastructure notes out

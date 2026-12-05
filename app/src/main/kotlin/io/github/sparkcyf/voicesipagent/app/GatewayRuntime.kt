@@ -182,6 +182,13 @@ class GatewayRuntime private constructor(context: Context) {
             effectiveCallAccess = CallAccess.effective(settings.callAccess, Build.VERSION.SDK_INT, holds))
     })
     val health: StateFlow<HealthState> = _health
+    private val monitor by lazy { MonitorReporter(app, this) }
+
+    fun configureMonitor(url: String, token: String, enabled: Boolean) = worker.execute {
+        monitor.configure(url, token, enabled)
+    }
+
+    fun monitorStatus(): String = monitor.status()
     private val _dialerMessage = MutableStateFlow("")
     val dialerMessage: StateFlow<String> = _dialerMessage
 
@@ -283,6 +290,7 @@ class GatewayRuntime private constructor(context: Context) {
     fun start() = worker.execute {
         if (started) return@execute
         started = true
+        monitor.start()
         cellular.onCallsChanged = { snapshot ->
             _health.update { it.copy(calls = snapshot, inCallServiceBound = CellularEndpoint.isInCallServiceBound) }
             worker.execute {

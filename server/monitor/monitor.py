@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Private status dashboard. AMI and handset telemetry are distinct observations."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import sqlite3
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import CookieError, SimpleCookie
+from urllib.parse import urlsplit
+
+HERE = Path(__file__).resolve().parent
+
+
+def password_hash(password, salt):
+    return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
+
+
+class Ami:
+    def __init__(self, config):
+        self.sock = socket.create_connection(('127.0.0.1', config['ami_port']), timeout=5)
+        self.file = self.sock.makefile('rb')
+        self.file.readline()
+        try:
+            self.action('Login', Username=config['ami_user'], Secret=config['ami_secret'], Events='off')
+        except Exception:
+            self.close()
+            raise
+
+    def frame(self):
+        result = {}
+        total = 0
+        while True:
+            raw = self.file.readline(16385)
+            total += len(raw)
+            if not raw or total > 65536:
+                raise ConnectionError('Invalid AMI frame')
+            line = raw.decode(errors='replace').strip('\r\n')
+            if not line:
+                if result:
+                    return result
+                continue
+            if ': ' in line:
+                key, value = line.split(': ', 1)
+                result[key] = value
+
+    def action(self, action, complete=None, **fields):
+        aid = secrets.token_hex(8)
+        fields = dict(Action=action, ActionID=aid, **fields)
+        if any('\r' in str(v) or '\n' in str(v) for v in fields.values()):
+            raise ValueError('Invalid AMI value')
+        self.sock.sendall(('\r\n'.join(f'{k}: {v}' for k, v in fields.items()) + '\r\n\r\n').encode())
+        events = []
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            frame = self.frame()
+            if frame.get('ActionID') != aid:
+                continue
+            if frame.get('Response') == 'Error':
+                raise ConnectionError('AMI action rejected')
+            if frame.get('Response') == 'Success' and not complete:
+                return frame
+            if frame.get('Event') == complete:
+                return events
+            if 'Event' in frame:
+                events.append(frame)
+        raise TimeoutError('AMI action timed out')
+
+    def close(self):
+        self.file.close()
+        self.sock.close()
+
+
+def contact_summary(contacts, endpoint):
+    rows = [c for c in contacts if c.get('Endpoint') == endpoint]
+    live = [c for c in rows if c.get('Status') == 'Reachable']
+    push = any('sipis' in c.get('UserAgent', '').lower() for c in live)
+    direct = any('sipis' not in c.get('UserAgent', '').lower() for c in live)
+    rtt = [float(c['RoundtripUsec']) / 1000 for c in live if c.get('RoundtripUsec', '').replace('.', '', 1).isdigit()]
+    return dict(reachable=bool(live), contacts=len(rows), push=push, direct=direct,
+                rtt_ms=round(min(rtt), 1) if rtt else None)
+
+
+def validate_telemetry(data):
+    if not isinstance(data, dict) or data.get('version') != 1:
+        raise ValueError('Unsupported telemetry')
+    clean = {'version': 1}
+    for key in ('takeover', 'sip_ready', 'cellular_ready', 'audio_ready', 'charging', 'sms_enabled'):
+        if type(data.get(key)) is not bool:
+            raise ValueError('Invalid boolean')
+        clean[key] = data[key]
+    for key, maximum in (('battery', 100), ('pending_sms', 1000000), ('uptime_seconds', 315360000), ('sim_count', 16)):
+        value = data.get(key)
+        if type(value) is not int or not 0 <= value <= maximum:
+            raise ValueError('Invalid integer')
+        clean[key] = value
+    if data.get('shizuku') not in ('CONNECTED', 'SHIZUKU_NOT_RUNNING', 'PERMISSION_REQUIRED', 'DISCONNECTED', 'BINDING', 'UNKNOWN'):
+        raise ValueError('Invalid Shizuku state')
+    clean['shizuku'] = data['shizuku']
+    return clean
+
+
+class Store:
+    def __init__(self, path):
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript('''
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at REAL, name TEXT, healthy INTEGER);
+        CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, at REAL, body TEXT, submitted REAL, retry REAL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, expires REAL);
+        ''')
+
+    def get(self, key, default=None):
+        with self.lock:
+            row = self.db.execute('SELECT value FROM kv WHERE key=?', (key,)).fetchone()
+            return json.loads(row[0]) if row else default
+
+    def set(self, key, value):
+        with self.lock, self.db:
+            self.db.execute('INSERT OR REPLACE INTO kv VALUES(?,?)', (key, json.dumps(value)))
+
+    def observe(self, name, healthy, now, debounce=90):
+        """Unknown observations never produce a false endpoint-down event."""
+        if healthy is None:
+            with self.lock:
+                state = self.get('watch:' + name)
+                if state:
+                    state.update(candidate=None, since=now)
+                    self.set('watch:' + name, state)
+            return
+        with self.lock, self.db:
+            state = self.get('watch:' + name)
+            if state is None:
+                self.set('watch:' + name, dict(stable=True, candidate=healthy, since=now))
+                return
+            if state['candidate'] != healthy:
+                state.update(candidate=healthy, since=now)
+            if state['stable'] != healthy and now - state['since'] >= (15 if healthy else debounce):
+                state['stable'] = healthy
+                self.db.execute('INSERT INTO events(at,name,healthy) VALUES(?,?,?)', (now, name, healthy))
+                labels = {'gateway': '华为 SIP 链路', 'handset': '华为网关状态', 'iphone': 'iPhone SIP / 推送注册', 'pbx': '电话服务器'}
+                when = time.strftime('%m-%d %H:%M', time.localtime(now))
+                body = f"SIM 中继 · {'已恢复' if healthy else '异常'}\n{labels[name]}\n发生时间：{when}\n打开状态页查看详情。iPhone 代注册在线不等于实机收到通知。"
+                self.enqueue(body, now)
+            self.set('watch:' + name, state)
+
+    def enqueue(self, body, now):
+        with self.lock, self.db:
+            self.db.execute('INSERT INTO outbox(at,body) VALUES(?,?)', (now, body))
+
+    def prune(self, now):
+        with self.lock, self.db:
+            self.db.execute('DELETE FROM sessions WHERE expires<?', (now,))
+            self.db.execute('DELETE FROM events WHERE at<?', (now - 7 * 86400,))
+            self.db.execute('DELETE FROM outbox WHERE at<?', (now - 86400,))
+
+
+class Monitor:
+    def __init__(self, config):
+        self.config = config
+        self.store = Store(config['database'])
+        self.lock = threading.RLock()
+        self.observation = {'checked_at': 0, 'pbx': False, 'gateway': {}, 'iphone': {}}
+        self.failures = {}
+
+    def snapshot(self):
+        now = time.time()
+        with self.lock:
+            result = dict(self.observation)
+        result['monitor_fresh'] = now - result['checked_at'] < 60
+        report = self.store.get('handset')
+        result['handset'] = report
+        result['handset_fresh'] = bool(report and now - report['received_at'] < 300)
+        result['server_time'] = now
+        result['last_confirmed'] = self.store.get('last_confirmed')
+        challenge = self.store.get('challenge')
+        result['test_pending'] = bool(challenge and challenge['expires'] > now)
+        with self.store.lock:
+            result['events'] = [dict(row) for row in self.store.db.execute('SELECT at,name,healthy FROM events ORDER BY id DESC LIMIT 12')]
+            result['notification_queue'] = self.store.db.execute('SELECT count(*) FROM outbox WHERE submitted IS NULL AND at>?', (now - 86400,)).fetchone()[0]
+        return result
+
+    def poll(self):
+        now = time.time()
+        manager = None
+        try:
+            manager = Ami(self.config)
+            contacts = manager.action('PJSIPShowContacts', complete='ContactListComplete')
+            observation = dict(checked_at=now, pbx=True,
+                gateway=contact_summary(contacts, self.config['gateway']),
+                iphone=contact_summary(contacts, self.config['destination']))
+        except (OSError, ValueError):
+            observation = dict(checked_at=now, pbx=False, gateway={}, iphone={})
+        with self.lock:
+            self.observation = observation
+        self.store.observe('pbx', observation['pbx'], now)
+        for name in ('gateway', 'iphone'):
+            self.store.observe(name, observation[name].get('reachable') if observation['pbx'] else None, now)
+        report = self.store.get('handset')
+        if report:
+            fresh = now - report['received_at'] < 300
+            healthy = fresh and report['shizuku'] == 'CONNECTED' and report['cellular_ready'] and report['takeover'] and report['sip_ready']
+            self.store.observe('handset', healthy, now)
+        try:
+            if manager and observation['pbx'] and observation['iphone']['reachable']:
+                with self.store.lock:
+                    rows = self.store.db.execute('SELECT id,body FROM outbox WHERE submitted IS NULL AND retry<=? AND at>? ORDER BY id LIMIT 5', (now, now - 86400)).fetchall()
+                for row in rows:
+                    with self.store.lock, self.store.db:
+                        self.store.db.execute('UPDATE outbox SET retry=? WHERE id=?', (now + 60, row['id']))
+                    manager.action('MessageSend', Destination='pjsip:' + self.config['destination'],
+                        From='sip:SIM-Relay-Status@' + self.config['sip_domain'],
+                        Base64Body=base64.b64encode(row['body'].encode()).decode())
+                    with self.store.lock, self.store.db:
+                        self.store.db.execute('UPDATE outbox SET submitted=? WHERE id=?', (time.time(), row['id']))
+        except (OSError, ValueError):
+            pass  # Retry submission; AMI acceptance is explicitly not a delivery receipt.
+        finally:
+            if manager:
+                manager.close()
+        self.store.prune(now)
+
+    def run(self):
+        while True:
+            try:
+                self.poll()
+            except Exception as exc:
+                print('Monitor poll failed:', type(exc).__name__, flush=True)
+            time.sleep(15)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'SIMRelay'
+
+    def log_message(self, *_):
+        pass  # Never log credentials, tokens, SMS text or confirmation codes.
+
+    @property
+    def monitor(self):
+        return self.server.monitor
+
+    def send(self, code, data, cookie=None, content_type='application/json; charset=utf-8'):
+        body = json.dumps(data, ensure_ascii=False).encode() if content_type.startswith('application/json') else data
+        self.send_response(code)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if cookie:
+            self.send_header('Set-Cookie', cookie)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def session_hash(self):
+        try:
+            cookie = SimpleCookie(self.headers.get('Cookie', ''))
+            value = cookie['sim_session'].value
+            if len(value) > 200:
+                return ''
+            return hashlib.sha256(value.encode()).hexdigest()
+        except (KeyError, ValueError, CookieError):
+            return ''
+
+    def authorized(self):
+        with self.monitor.store.lock:
+            return self.monitor.store.db.execute('SELECT 1 FROM sessions WHERE hash=? AND expires>?', (self.session_hash(), time.time())).fetchone() is not None
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        files = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8'), '/icon.svg': ('icon.svg', 'image/svg+xml')}
+        if path in files:
+            name, kind = files[path]
+            return self.send(200, (HERE / 'static' / name).read_bytes(), content_type=kind)
+        if path == '/api/status':
+            return self.send(200, self.monitor.snapshot()) if self.authorized() else self.send(401, {'error': '请先登录'})
+        self.send(404, {'error': 'Not found'})
+
+    def do_POST(self):
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 8192 or not self.headers.get('Content-Type', '').startswith('application/json'):
+                return self.send(400, {'error': 'Invalid request'})
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise ValueError('Invalid body')
+            path = urlsplit(self.path).path
+            config = self.monitor.config
+            if path == '/api/telemetry':
+                token = self.headers.get('Authorization', '').removeprefix('Bearer ')
+                if not hmac.compare_digest(token, config['agent_token']):
+                    return self.send(401, {'error': 'Unauthorized'})
+                report = validate_telemetry(data)
+                report['received_at'] = time.time()
+                self.monitor.store.set('handset', report)
+                return self.send(200, {'accepted': True})
+            if self.headers.get('Origin') != config['public_url'] or self.headers.get('X-SIM-Relay') != '1':
+                return self.send(403, {'error': 'Invalid origin'})
+            if path == '/api/login':
+                ip = self.headers.get('X-Real-IP', self.client_address[0])
+                now = time.time()
+                with self.monitor.lock:
+                    if len(self.monitor.failures) > 1000:
+                        self.monitor.failures = {k: v for k, v in self.monitor.failures.items() if now - v[1] < 900}
+                    count, last = self.monitor.failures.get(ip, (0, now))
+                    if now - last > 900:
+                        count = 0
+                    if count >= 10:
+                        return self.send(429, {'error': '尝试次数过多，请 15 分钟后重试'})
+                    self.monitor.failures[ip] = (count + 1, now)
+                password = data.get('password', '')
+                if not isinstance(password, str) or len(password) > 256 or not hmac.compare_digest(password_hash(password, config['password_salt']), config['password_hash']):
+                    return self.send(401, {'error': '访问口令不正确'})
+                token = secrets.token_urlsafe(32)
+                with self.monitor.store.lock, self.monitor.store.db:
+                    self.monitor.store.db.execute('INSERT INTO sessions VALUES(?,?)', (hashlib.sha256(token.encode()).hexdigest(), now + 14 * 86400))
+                with self.monitor.lock:
+                    self.monitor.failures.pop(ip, None)
+                return self.send(200, {'ok': True}, cookie=f'sim_session={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=1209600')
+            if not self.authorized():
+                return self.send(401, {'error': '请先登录'})
+            if path == '/api/logout':
+                with self.monitor.store.lock, self.monitor.store.db:
+                    self.monitor.store.db.execute('DELETE FROM sessions WHERE hash=?', (self.session_hash(),))
+                return self.send(200, {'ok': True}, cookie='sim_session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0')
+            if path == '/api/test':
+                now = time.time()
+                with self.monitor.store.lock:
+                    old = self.monitor.store.get('challenge')
+                    if old and now - old['created'] < 60:
+                        return self.send(429, {'error': '请稍候再测试'})
+                    code = str(secrets.randbelow(900000) + 100000)
+                    self.monitor.store.set('challenge', dict(hash=hashlib.sha256(code.encode()).hexdigest(), created=now, expires=now + 600, attempts=0))
+                    self.monitor.store.enqueue(f'SIM 中继 · 收件测试\n确认码：{code}\n请回到状态页输入此码，确认 iPhone 实际收到通知。有效期 10 分钟。', now)
+                return self.send(202, {'ok': True})
+            if path == '/api/confirm':
+                with self.monitor.store.lock:
+                    challenge = self.monitor.store.get('challenge')
+                    code = data.get('code', '')
+                    if not challenge or challenge['expires'] < time.time() or challenge['attempts'] >= 5:
+                        return self.send(400, {'error': '请重新发送测试通知'})
+                    challenge['attempts'] += 1
+                    self.monitor.store.set('challenge', challenge)
+                    if not isinstance(code, str) or not hmac.compare_digest(hashlib.sha256(code.encode()).hexdigest(), challenge['hash']):
+                        return self.send(400, {'error': '确认码不正确'})
+                    self.monitor.store.set('last_confirmed', time.time())
+                    self.monitor.store.set('challenge', None)
+                return self.send(200, {'ok': True})
+            return self.send(404, {'error': 'Not found'})
+        except (ValueError, TypeError, json.JSONDecodeError):
+            self.send(400, {'error': 'Invalid request'})
+
+
+def main():
+    os.umask(0o077)
+    config = json.loads(Path(os.environ.get('SIM_MONITOR_CONFIG', '/etc/sim-relay/monitor.json')).read_text())
+    monitor = Monitor(config)
+    threading.Thread(target=monitor.run, daemon=True).start()
+    server = ThreadingHTTPServer(('127.0.0.1', config.get('http_port', 8766)), Handler)
+    server.monitor = monitor
+    server.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,141 @@
+import json
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from http.server import ThreadingHTTPServer
+
+from monitor import Monitor, Handler, Store, contact_summary, password_hash, validate_telemetry
+
+
+class StateTests(unittest.TestCase):
+    def test_push_registration_is_not_handset_direct_registration(self):
+        contacts = [dict(Endpoint='iphone', Status='Reachable', UserAgent='Acrobits SIPIS', RoundtripUsec='74000')]
+        result = contact_summary(contacts, 'iphone')
+        self.assertTrue(result['push'])
+        self.assertFalse(result['direct'])
+        self.assertEqual(74, result['rtt_ms'])
+        self.assertFalse(contact_summary(contacts, 'mate40')['reachable'])
+
+    def test_unknown_or_unreachable_is_not_ready(self):
+        self.assertFalse(contact_summary([dict(Endpoint='iphone', Status='Unknown')], 'iphone')['reachable'])
+        self.assertFalse(contact_summary([dict(Endpoint='iphone', Status='Unreachable')], 'iphone')['reachable'])
+
+    def test_debounce_recovery_persistence_and_unknown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / 'status.db')
+            store = Store(path)
+            store.observe('gateway', True, 0)
+            store.observe('gateway', False, 10)
+            store.observe('gateway', False, 80)
+            self.assertEqual(0, store.db.execute('SELECT count(*) FROM events').fetchone()[0])
+            store.observe('gateway', None, 90)
+            store.observe('gateway', False, 101)
+            self.assertEqual(0, store.db.execute('SELECT count(*) FROM events').fetchone()[0])
+            store.observe('gateway', False, 192)
+            store.db.close()
+            store = Store(path)
+            store.observe('gateway', False, 200)
+            self.assertEqual(1, store.db.execute('SELECT count(*) FROM events').fetchone()[0])
+            store.observe('gateway', True, 210)
+            store.observe('gateway', True, 226)
+            self.assertEqual([0, 1], [r[0] for r in store.db.execute('SELECT healthy FROM events ORDER BY id')])
+            self.assertEqual(2, store.db.execute('SELECT count(*) FROM outbox').fetchone()[0])
+            store.db.close()
+
+    def test_unknown_does_not_create_initial_alarm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / 'status.db'))
+            store.observe('iphone', None, 0)
+            store.observe('iphone', None, 1000)
+            self.assertIsNone(store.get('watch:iphone'))
+            store.db.close()
+
+    def test_telemetry_discards_private_fields_and_rejects_bad_types(self):
+        data = dict(version=1, takeover=True, sip_ready=True, cellular_ready=True, audio_ready=True,
+                    charging=True, sms_enabled=True, battery=80, pending_sms=0, uptime_seconds=60,
+                    sim_count=1, shizuku='CONNECTED', password='never forward', body='private message')
+        clean = validate_telemetry(data)
+        self.assertNotIn('password', clean)
+        self.assertNotIn('body', clean)
+        data['sip_ready'] = 'false'
+        with self.assertRaises(ValueError):
+            validate_telemetry(data)
+
+
+class HttpTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        salt = '01' * 16
+        self.monitor = Monitor(dict(database=str(Path(self.directory.name) / 'status.db'),
+            public_url='https://status.example.test', agent_token='test-agent-' + 'a' * 32,
+            password_salt=salt, password_hash=password_hash('test-passphrase', salt)))
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.server.monitor = self.monitor
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = 'http://127.0.0.1:' + str(self.server.server_port)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        self.monitor.store.db.close()
+        self.directory.cleanup()
+
+    def request(self, path, data=None, cookie=None, origin=True, token=None):
+        headers = {}
+        if data is not None:
+            headers = {'Content-Type': 'application/json', 'X-SIM-Relay': '1'}
+            if origin:
+                headers['Origin'] = 'https://status.example.test'
+        if cookie:
+            headers['Cookie'] = cookie
+        if token:
+            headers['Authorization'] = 'Bearer ' + token
+        request = Request(self.base + path, json.dumps(data).encode() if data is not None else None, headers)
+        try:
+            response = urlopen(request, timeout=3)
+        except HTTPError as error:
+            response = error
+        return response.status, json.loads(response.read()), response.headers
+
+    def login(self):
+        status, _, headers = self.request('/api/login', {'password': 'test-passphrase'})
+        self.assertEqual(200, status)
+        self.assertIn('HttpOnly', headers['Set-Cookie'])
+        self.assertIn('Secure', headers['Set-Cookie'])
+        return headers['Set-Cookie'].split(';')[0]
+
+    def test_auth_csrf_and_logout(self):
+        self.assertEqual(401, self.request('/api/status')[0])
+        self.assertEqual(403, self.request('/api/login', {'password': 'test-passphrase'}, origin=False)[0])
+        cookie = self.login()
+        self.assertEqual(200, self.request('/api/status', cookie=cookie)[0])
+        self.assertEqual(403, self.request('/api/test', {}, cookie=cookie, origin=False)[0])
+        self.assertEqual(200, self.request('/api/logout', {}, cookie=cookie)[0])
+        self.assertEqual(401, self.request('/api/status', cookie=cookie)[0])
+
+    def test_confirmation_requires_received_code_and_cannot_replay(self):
+        cookie = self.login()
+        self.assertEqual(202, self.request('/api/test', {}, cookie=cookie)[0])
+        status, data, _ = self.request('/api/status', cookie=cookie)
+        self.assertNotIn('challenge', data)
+        self.assertIsNone(data['last_confirmed'])
+        row = self.monitor.store.db.execute('SELECT body FROM outbox').fetchone()[0]
+        code = row.split('确认码：')[1].split('\n')[0]
+        self.assertEqual(400, self.request('/api/confirm', {'code': 'invalid'}, cookie=cookie)[0])
+        self.assertEqual(200, self.request('/api/confirm', {'code': code}, cookie=cookie)[0])
+        self.assertEqual(400, self.request('/api/confirm', {'code': code}, cookie=cookie)[0])
+
+    def test_stale_handset_report_never_shows_fresh(self):
+        self.monitor.store.set('handset', dict(received_at=time.time() - 301))
+        self.assertFalse(self.monitor.snapshot()['handset_fresh'])
+        self.assertEqual(401, self.request('/api/telemetry', {}, token='wrong')[0])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -81,6 +81,7 @@ class AdbControlReceiver : BroadcastReceiver() {
             "status", "setup", "sip-restart" -> emptySet()
             "loopback", "takeover", "earpiece-mute", "sip-debug" -> setOf("on")
             "sms-config" -> setOf("on", "target")
+            "monitor-config" -> setOf("on", "url", "token")
             "sms-test" -> emptySet()
             "sip-stack" -> setOf("stack")
             "default-sim" -> setOf("sim")
@@ -93,6 +94,18 @@ class AdbControlReceiver : BroadcastReceiver() {
         if (!intent.extras?.keySet().orEmpty().all { it == "op" || it in allowed })
             invalid("unexpected argument for $op")
         return when (op) {
+            "monitor-config" -> {
+                val on = intent.argument<Boolean>("on") ?: invalid("monitor-config needs --ez on")
+                val url = intent.argument<String>("url") ?: ""
+                val token = intent.argument<String>("token") ?: ""
+                try { MonitorReporter.validate(url, token, on) }
+                catch (_: Exception) { invalid("invalid monitor configuration") }
+                val action: (GatewayRuntime) -> (() -> String) = { rt ->
+                    rt.configureMonitor(url, token, on)
+                    rt::monitorStatus
+                }
+                action
+            }
             "status" -> { rt ->
                 rt.afterQueued { rt.statusReport().lines().filter { it.isNotBlank() }.forEach { AppLog.i("status: $it") } }
                 rt::statusLine

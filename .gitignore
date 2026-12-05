@@ -26,3 +26,5 @@ sip-pjsua2/src/.generated-stage.*/
 .vscode/
 .DS_Store
 .kotlin/
+__pycache__/
+*.pyc

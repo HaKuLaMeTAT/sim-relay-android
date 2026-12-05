@@ -35,6 +35,7 @@
 | 短信记录 | 手机本地持久化队列；已接受记录保留 7 天，待提交记录保留至成功。不导入系统历史短信。 |
 | iPhone 后台 | 已用 Acrobits Softphone 验证锁屏来电和短信通知，依赖其 SIPIS 服务及 Apple APNs。 |
 | 网关管理 | 总览、短信、连接、设备、日志五个页面；支持 SIM 卡选择及可展开的高级音频设置。 |
+| 远程状态 | 私有网页查看华为健康状态、iPhone 直接／推送代注册，Acrobits 异常和恢复提醒，以及通知实机收件确认。 |
 
 同一时刻只支持**一路蜂窝通话**。公司短号需要备用卡本身具备对应运营商业务，
 不代表可以接入任意企业内线。随附规则不包含任意国际号码、带区号固话、USSD 或任意 SIP URI。
@@ -143,7 +144,7 @@ Acrobits 来电方式选择 **Push Notifications／推送通知**，匹配 TLS�
 ## 从源码构建
 
 使用维护分支 `mate40-audio-compat`。本分支已测试的开发构建为
-`0.4.3-mate40-dev-sms2`，包名为 `io.github.sparkcyf.voicesipagent.fork`。
+`0.4.3-mate40-dev-monitor1`，包名为 `io.github.sparkcyf.voicesipagent.fork`。
 仓库改名不会改变 Android 应用 ID。
 
 需要 JDK 21、Android SDK platform 37、NDK r28c（`28.2.13676358`），以及用于原生库
@@ -181,6 +182,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 绑定。单元测试不能代替真实运营商通话验证。
 
 ## 隐私与参考文档
+
+可选的[私有状态网页](server/monitor/README.md)结合服务器 SIP 探测和 Android 独立 HTTPS
+上报。页面区分 iPhone 客户端直接注册与 SIPIS 推送代注册，两者都不代表手机当前一定
+联网或允许通知。用户输入测试通知中的确认码，才能记录当次实机收件。网页使用独立口令，
+不进行浏览器后台轮询，也不发送运营商短信。
 
 示例只使用占位域名和凭据。真实 SIP 密码、签名密钥、配置导出、短信数据库、日志和私有
 部署笔记不要提交到 Git。**配置导出文件包含明文 SIP 密码。**服务器短信数据库含短信正文，

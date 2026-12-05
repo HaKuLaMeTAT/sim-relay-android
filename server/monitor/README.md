@@ -1,0 +1,130 @@
+# Private status dashboard / 私有状态页
+
+A small Python 3 standard-library service and static Chinese dashboard. It monitors
+both the Android gateway and the iPhone SIP account. Acrobits notifications remain
+SIP MESSAGE messages; the browser does not use Web Push or background polling.
+
+本组件提供网页主动查询，以及通过 Acrobits 发送的异常／恢复消息。Android 使用独立
+HTTPS 上报，不依赖 SIP 注册或 Shizuku 正常运行。网页不包含短信正文、号码或 SIP 凭据。
+
+## What the status means
+
+- **Gateway SIP:** Asterisk's qualified Contact must be `Reachable`. An existing
+  registration alone, `Unknown`, or `NonQualified` does not count as ready.
+- **Handset health:** a report younger than 5 minutes includes Shizuku, takeover,
+  SIM count, readiness, battery, uptime and pending SMS count. A stale/missing
+  report is unknown, never a cached green health result.
+- **iPhone direct registration:** a reachable non-SIPIS Contact on the dedicated
+  iPhone account. This is not proof that calls or notifications reach the device.
+- **iPhone push registration:** a reachable Contact whose User-Agent contains
+  `SIPIS`. This proves the proxy registration is reachable, **not** the iPhone's
+  current connectivity or notification permission. Do not hardcode vendor IPs.
+- **Actual receipt:** the user requests a test notification and enters its
+  six-digit code on the page. Only this explicit confirmation updates the last
+  confirmed receipt time. The code is never returned by the status API.
+
+iPhone 休眠时只有推送代注册在线属于正常情况。iPhone 断网、关机或禁用通知时，
+代注册仍可能在线，所以不能把该状态显示成“手机一定在线”。收件确认只证明当次送达。
+
+## Server setup
+
+Install Python 3 and an HTTPS reverse proxy such as nginx. Run the service as the
+same unprivileged user that owns the private state directory. No pip dependencies
+or Node runtime are needed on the server. `monitor.py` and `static/` must be adjacent.
+
+Create a mode-0640 configuration readable by the service user. Use a dedicated
+web passphrase and a separate random agent token, never the SIP account password:
+
+```json
+{
+  "database": "/var/lib/simrelay/monitor.db",
+  "ami_port": 5039,
+  "ami_user": "sim-monitor",
+  "ami_secret": "REPLACE_WITH_RANDOM_AMI_SECRET",
+  "gateway": "mate40",
+  "destination": "iphone",
+  "sip_domain": "sip.example.com",
+  "public_url": "https://sip.example.com",
+  "agent_token": "REPLACE_WITH_32_OR_MORE_URL_SAFE_RANDOM_CHARACTERS",
+  "password_salt": "REPLACE_WITH_RANDOM_HEX_SALT",
+  "password_hash": "REPLACE_WITH_SCRYPT_HASH",
+  "http_port": 8766
+}
+```
+
+Generate a salt with `secrets.token_hex(16)` and derive the password hash with
+`monitor.password_hash(password, salt)` (scrypt N=16384, r=8, p=1). Do not put
+live configuration, browser passphrases, tokens, databases or screenshots with
+private data in this repository. `SIM_MONITOR_CONFIG` selects the config path.
+
+Add a dedicated loopback-only AMI account with `read=system`,
+`write=system,message`, and a 127.0.0.1 permit ACL. `PJSIPShowContacts` needs system
+privilege. Do not broaden the existing receive-only SMS adapter's account.
+Reload the Asterisk manager configuration; no media or dialplan restart is needed.
+
+Run `python3 /opt/sim-relay/monitor/monitor.py` under a supervised service.
+It binds **only to 127.0.0.1**. The reverse proxy must terminate valid HTTPS,
+overwrite `X-Real-IP` with the actual client address, cap request bodies at 8 KiB
+and set timeouts. Do not expose the backend port or AMI to the public network.
+Set `public_url` to the exact HTTPS origin, without a trailing slash. Configure
+certificate renewal and proxy reload; preserve existing ACME challenge ports.
+
+The dashboard uses a password login with rate limiting, expiring HttpOnly/Secure/
+SameSite cookies, same-origin JSON requests, no-store responses and a restrictive
+Content Security Policy. Telemetry uses a separate bearer token. No remote dial,
+SMS-send, restart or system-management API is exposed.
+
+## Android setup
+
+Build/install this fork with `MonitorReporter`. Provision through the DUMP-guarded
+adb receiver (read the token from a private file rather than shell history):
+
+```sh
+adb shell am broadcast -a io.github.sparkcyf.voicesipagent.CONTROL \
+  -n io.github.sparkcyf.voicesipagent.fork/io.github.sparkcyf.voicesipagent.app.AdbControlReceiver \
+  --es op monitor-config --ez on true \
+  --es url https://sip.example.com/api/telemetry --es token "$MONITOR_TOKEN"
+```
+
+Disable with `--es op monitor-config --ez on false`. The monitoring credentials
+are stored separately in app-private preferences and are not included in SIP
+configuration exports. HTTPS certificate/hostname verification stays enabled and
+redirects are refused. Network work uses a separate thread, never the call/audio worker.
+
+Every 30 seconds, the app checks whether relevant state changed; if unchanged it
+sends at most once every 120 seconds. There are no new wake locks or exact alarms.
+Battery optimization, a stopped app, pre-unlock boot or lost network can delay
+reports; the server marks these as stale. This feature does not start non-root
+Shizuku after a reboot and does not guarantee pre-unlock operation.
+
+## Alerts and delivery limits
+
+The server polls every 15 seconds. A bad state must persist for 90 seconds before
+an alert; recovery must persist for 15 seconds. Unknown PBX observations interrupt
+endpoint debounce rather than fabricating endpoint failures. State history is
+retained for 7 days, queued alerts for up to 24 hours. Restarting the monitor
+preserves debounce state and its outbox in SQLite.
+
+AMI acceptance marks a notification as submitted, not delivered. There is no
+automatic device delivery receipt. A crash after handoff can cause a duplicate,
+and a stale SIPIS/client Contact can accept a submission that never reaches the
+iPhone. An iPhone registration outage can prevent its own alert from arriving;
+queued alerts may arrive after recovery, with their original event time. If the
+whole VPS is down, this same-VPS monitor cannot notify you. Use an independent
+monitor if that failure needs coverage.
+
+告警与真实短信使用不同的 SIP 发件人 `SIM-Relay-Status`，不发送运营商短信。
+手机上报超过 5 分钟后变为过期，再按 90 秒异常确认窗口发送提醒，因此该类故障
+通知可能需要约 6.5 分钟。网页打开时每 30 秒刷新，隐藏后暂停刷新。
+
+## Checks
+
+```sh
+cd server/monitor
+python3 -m unittest -v
+```
+
+Tests cover registration classification, telemetry filtering, staleness, persistent
+debounce/recovery, login/CSRF/logout, and receipt confirmation/replay rejection.
+Also verify real TLS, the phone's independent telemetry, mobile layout, and a real
+Acrobits notification. An account registration test is not an audio call test.
