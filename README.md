@@ -217,9 +217,10 @@ light/dark appearance and three separate pages:
 
 When relevant state is unchanged, Android reports every **30 minutes**; state
 changes trigger an earlier report on the next check. Reports become stale after
-**35 minutes**. Server-side SIP checks remain independent, so a longer handset
-report interval does not slow SIP monitoring. A missing-report alert can take
-about 36.5 minutes, including the 90-second failure confirmation window.
+**45 minutes**. Server-side SIP checks remain independent, so a longer handset
+report interval does not slow SIP monitoring. Stale detail is unknown, not a gateway failure. Only a report gap of **90 minutes**
+triggers a separate telemetry alert; fresh reports of runtime failures still use
+the existing gateway-health checks.
 For Huawei, failed SIP qualification with a valid registration requires 5 continuous
 minutes before an alert; a missing registration still requires 90 seconds. Recovery
 requires 60 seconds of reachability. Unknown states interrupt confirmation and

@@ -50,7 +50,7 @@ function render(s) {
   text('gateway-preview',!pbx?'暂时无法判断':!g.reachable?gatewayLabel:!h?'手机状态待确认':!ready?'电话网关未就绪':!h.sms_enabled?'短信接收未开启':'电话与短信已就绪');
   el('gateway-dot').className='status-dot '+gatewayKind;
   text('gateway-state',ready?'电话网关已就绪':!pbx?'暂时无法判断':!g.reachable?gatewayLabel:!h?'等待手机状态上报':'手机准备状态异常');
-  text('gateway-note',pbx&&!g.reachable ? (gs==='unreachable'?'注册记录仍在，探测失败持续 5 分钟后才提醒；这不代表手机程序停止。':gs==='missing'?'服务器未找到有效注册，持续 90 秒后提醒。':'探测尚无确定结果，不计作掉线，也不视为正常。') : h ? (h.shizuku!=='CONNECTED'?'Shizuku 未连接，请在华为上启动并打开 SIM 中继。':!h.takeover?'网关接管已暂停。':'SIP 为服务器最近检查结果，手机详细状态以最近上报为准。') : '手机上报缺失或超过 35 分钟，无法确认 Shizuku、SIM 和电量。');
+  text('gateway-note',pbx&&!g.reachable ? (gs==='unreachable'?'注册记录仍在，探测失败持续 5 分钟后才提醒；这不代表手机程序停止。':gs==='missing'?'服务器未找到有效注册，持续 90 秒后提醒。':'探测尚无确定结果，不计作掉线，也不视为正常。') : h ? (h.shizuku!=='CONNECTED'?'Shizuku 未连接，请在华为上启动并打开 SIM 中继。':!h.takeover?'网关接管已暂停。':'SIP 为服务器最近检查结果，手机详细状态以最近上报为准。') : '手机上报缺失或超过 45 分钟，无法确认 Shizuku、SIM 和电量。');
   text('gateway-link',!pbx?'未知':g.reachable?'可达'+(g.rtt_ms==null?'':' · '+g.rtt_ms+' ms'):gs==='missing'?'无有效注册':gs==='unreachable'?'注册仍在 · 探测未通过':'注册仍在 · 探测未知');
   text('shizuku',h?(h.shizuku==='CONNECTED'?'已连接':'未就绪'):'未知');
   text('takeover',h?(h.takeover?'已开启':'已暂停'):'未知');
@@ -74,7 +74,7 @@ function render(s) {
   text('queue',s.notification_queue+' 条');
   text('updated','最近检查 '+when(s.checked_at));
   const list=el('events'); list.replaceChildren();
-  const names={gateway:'华为 SIP 链路',handset:'华为网关状态',iphone:'iPhone SIP / 推送注册',pbx:'电话服务器'};
+  const names={gateway:'华为 SIP 链路',handset:'华为网关状态',telemetry:'华为状态上报',iphone:'iPhone SIP / 推送注册',pbx:'电话服务器'};
   for (const event of s.events) { const li=document.createElement('li'); li.textContent=(event.healthy?'恢复 · ':'异常 · ')+(names[event.name]||event.name); const small=document.createElement('small'); small.textContent=when(event.at)+(event.reason?' · '+event.reason:''); li.append(small); list.append(li); }
   if (!s.events.length) { const li=document.createElement('li'); li.className='empty'; li.textContent='暂无变化，系统持续监测中。'; list.append(li); }
 }

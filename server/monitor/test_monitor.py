@@ -150,9 +150,9 @@ class StateTests(unittest.TestCase):
     def test_handset_alert_explains_delay_or_specific_runtime_failure(self):
         report = dict(received_at=100, shizuku='CONNECTED', takeover=True, cellular_ready=True, sip_ready=True)
         self.assertTrue(handset_condition(report, 1000)[0])
-        healthy, reason = handset_condition(report, 2200)
-        self.assertFalse(healthy)
-        self.assertIn('35 分钟未上报', reason)
+        healthy, reason = handset_condition(report, 2800)
+        self.assertIsNone(healthy)
+        self.assertIn('45 分钟未更新', reason)
         report.update(received_at=2200, shizuku='DISCONNECTED', sip_ready=False)
         healthy, reason = handset_condition(report, 2201)
         self.assertFalse(healthy)
@@ -175,6 +175,53 @@ class StateTests(unittest.TestCase):
             store.prune(7 * 86400 + 101)
             self.assertEqual(0, store.db.execute('SELECT count(*) FROM telemetry').fetchone()[0])
             store.db.close()
+
+    def test_delayed_reports_do_not_generate_gateway_or_recovery_alerts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            monitor = Monitor(dict(database=str(Path(directory) / 'status.db')))
+            report = dict(received_at=0, shizuku='CONNECTED', takeover=True, cellular_ready=True, sip_ready=True)
+            monitor.store.set('handset', report)
+            for at in range(0, 37 * 60 + 16, 15):
+                monitor.observe_handset(at)
+            self.assertTrue(handset_condition(report, 37 * 60)[0])
+            # Even a 50-minute gap is unknown detail, not a gateway failure.
+            for at in range(37 * 60 + 30, 50 * 60 + 1, 15):
+                monitor.observe_handset(at)
+            self.assertIsNone(handset_condition(report, 50 * 60)[0])
+            report['received_at'] = 50 * 60
+            monitor.store.set('handset', report)
+            monitor.observe_handset(50 * 60 + 15)
+            monitor.observe_handset(50 * 60 + 30)
+            self.assertEqual(0, monitor.store.db.execute('SELECT count(*) FROM outbox').fetchone()[0])
+            monitor.store.db.close()
+
+    def test_missing_reports_have_a_separate_ninety_minute_alert(self):
+        with tempfile.TemporaryDirectory() as directory:
+            monitor = Monitor(dict(database=str(Path(directory) / 'status.db')))
+            report = dict(received_at=0, shizuku='CONNECTED', takeover=True, cellular_ready=True, sip_ready=True)
+            monitor.store.set('handset', report)
+            for at in range(0, 90 * 60, 15):
+                monitor.observe_handset(at)
+            self.assertEqual(0, monitor.store.db.execute('SELECT count(*) FROM events').fetchone()[0])
+            monitor.observe_handset(90 * 60)
+            self.assertEqual([('telemetry', 0)], [tuple(r) for r in monitor.store.db.execute('SELECT name,healthy FROM events')])
+            monitor.observe_handset(90 * 60 + 15)
+            report['received_at'] = 90 * 60 + 30
+            monitor.store.set('handset', report)
+            monitor.observe_handset(90 * 60 + 30)
+            monitor.observe_handset(90 * 60 + 45)
+            self.assertEqual([('telemetry', 0), ('telemetry', 1)], [tuple(r) for r in monitor.store.db.execute('SELECT name,healthy FROM events')])
+            monitor.store.db.close()
+
+    def test_fresh_runtime_failure_still_alerts_and_staleness_is_not_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            monitor = Monitor(dict(database=str(Path(directory) / 'status.db')))
+            report = dict(received_at=0, shizuku='DISCONNECTED', takeover=True, cellular_ready=True, sip_ready=True)
+            monitor.store.set('handset', report)
+            for at in range(0, 46 * 60, 15):
+                monitor.observe_handset(at)
+            self.assertEqual([('handset', 0)], [tuple(r) for r in monitor.store.db.execute('SELECT name,healthy FROM events')])
+            monitor.store.db.close()
 
 
 class HttpTests(unittest.TestCase):
@@ -245,7 +292,7 @@ class HttpTests(unittest.TestCase):
     def test_stale_handset_report_never_shows_fresh(self):
         self.monitor.store.set('handset', dict(received_at=time.time() - 30 * 60))
         self.assertTrue(self.monitor.snapshot()['handset_fresh'])
-        self.monitor.store.set('handset', dict(received_at=time.time() - 35 * 60 - 1))
+        self.monitor.store.set('handset', dict(received_at=time.time() - 45 * 60 - 1))
         self.assertFalse(self.monitor.snapshot()['handset_fresh'])
         self.assertEqual(401, self.request('/api/telemetry', {}, token='wrong')[0])
 

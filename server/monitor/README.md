@@ -20,7 +20,7 @@ between pages does not start additional polling.
 
 - **Gateway SIP:** Asterisk's qualified Contact must be `Reachable`. An existing
   registration alone, `Unknown`, or `NonQualified` does not count as ready.
-- **Handset health:** a report younger than 35 minutes includes Shizuku, takeover,
+- **Handset health:** a report younger than 45 minutes includes Shizuku, takeover,
   SIM count, readiness, battery, uptime and pending SMS count. A stale/missing
   report is unknown, never a cached green health result.
 - **iPhone direct registration:** a reachable non-SIPIS Contact on the dedicated
@@ -122,15 +122,19 @@ separately; a registration record is never treated as proof of reachability.
   keeps the 15-second window. A poll gap over 60 seconds resets confirmation.
 
 An old healthy handset report cannot override failed server-side qualification.
-The phone report interval remains 30 minutes with a 35-minute stale threshold.
+The phone report interval remains 30 minutes with a 45-minute stale threshold.
 Alert messages and web history include the detected failure reason. Sanitized
 probe transitions (state, contact count, RTT) are retained for 7 days without
 addresses or credentials. Queued alerts are kept for up to 24 hours. Restarting
 the monitor preserves alert state and its outbox, but unobserved time is not
 counted as continuous failure.
 
-Handset alerts distinguish stale reports from Shizuku, cellular readiness,
-takeover and SIP readiness failures. Sanitized handset reports are retained for
+Stale handset reports are unknown, not gateway failures. Only a gap of 90 minutes
+generates a separate telemetry alert, without an additional debounce. A delayed
+report below that threshold does not generate an outage/recovery pair. Fresh
+reports of Shizuku, cellular readiness, takeover or SIP readiness failures still
+use the 90-second handset-health confirmation window. Staleness cannot clear an
+existing runtime failure; recovery requires a fresh healthy report. Sanitized handset reports are retained for
 7 days to correlate future incidents; no SMS content, numbers, tokens or contact
 addresses are stored in this history. This history starts when the feature is
 deployed and cannot explain older alerts retrospectively.
@@ -144,8 +148,8 @@ whole VPS is down, this same-VPS monitor cannot notify you. Use an independent
 monitor if that failure needs coverage.
 
 告警与真实短信使用不同的 SIP 发件人 `SIM-Relay-Status`，不发送运营商短信。
-手机上报超过 35 分钟后变为过期，再按 90 秒异常确认窗口发送提醒，因此该类故障
-通知可能需要约 36.5 分钟。网页打开时每 30 秒刷新，隐藏后暂停刷新。
+手机上报超过 45 分钟后仅显示详细状态待确认，不判断网关故障；持续 90 分钟未上报，
+才单独发送状态上报中断提醒。真实 SIP 故障和新鲜上报中的运行故障仍独立判断。网页打开时每 30 秒刷新，隐藏后暂停刷新。
 
 ## Checks
 

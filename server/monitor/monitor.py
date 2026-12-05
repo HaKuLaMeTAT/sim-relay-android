@@ -16,7 +16,8 @@ from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
-HANDSET_STALE_SECONDS = 35 * 60
+HANDSET_STALE_SECONDS = 45 * 60
+TELEMETRY_ALERT_SECONDS = 90 * 60
 
 
 def password_hash(password, salt):
@@ -129,7 +130,7 @@ def validate_telemetry(data):
 
 def handset_condition(report, now):
     if now - report['received_at'] >= HANDSET_STALE_SECONDS:
-        return False, '手机详细状态超过 35 分钟未上报；这不等于 SIP 链路已掉线。'
+        return None, '手机详细状态超过 45 分钟未更新，运行状态暂不能确认。'
     problems = []
     if report['shizuku'] != 'CONNECTED':
         problems.append('Shizuku 未连接')
@@ -210,7 +211,7 @@ class Store:
             if state['stable'] != healthy and now - state['since'] >= (recovery if healthy else debounce):
                 state['stable'] = healthy
                 self.db.execute('INSERT INTO events(at,name,healthy,reason) VALUES(?,?,?,?)', (now, name, healthy, reason))
-                labels = {'gateway': '华为 SIP 链路', 'handset': '华为网关状态', 'iphone': 'iPhone SIP / 推送注册', 'pbx': '电话服务器'}
+                labels = {'gateway': '华为 SIP 链路', 'handset': '华为网关状态', 'telemetry': '华为状态上报', 'iphone': 'iPhone SIP / 推送注册', 'pbx': '电话服务器'}
                 when = time.strftime('%m-%d %H:%M', time.localtime(now))
                 detail = ('\n' + reason) if reason else ''
                 body = f"SIM 中继 · {'已恢复' if healthy else '异常'}\n{labels[name]}\n发生时间：{when}{detail}\n打开状态页查看详情。iPhone 代注册在线不等于实机收到通知。"
@@ -256,6 +257,19 @@ class Monitor:
             result['notification_queue'] = self.store.db.execute('SELECT count(*) FROM outbox WHERE submitted IS NULL AND at>?', (now - 86400,)).fetchone()[0]
         return result
 
+    def observe_handset(self, now):
+        report = self.store.get('handset')
+        if not report:
+            return
+        # A late report is missing evidence, not evidence of a gateway failure.
+        healthy, reason = handset_condition(report, now)
+        self.store.observe('handset', healthy, now, reason=reason)
+        reporting = now - report['received_at'] < TELEMETRY_ALERT_SECONDS
+        reason = ('已重新收到手机详细状态上报。' if reporting else
+                  '手机详细状态持续 90 分钟未上报，请检查上报任务或网络；SIP 连接由服务器独立监测，这不等于电话网关已停止。')
+        # The age threshold already supplies the delay; no extra failure debounce.
+        self.store.observe('telemetry', reporting, now, debounce=0, reason=reason)
+
     def poll(self):
         now = time.time()
         manager = None
@@ -275,10 +289,7 @@ class Monitor:
             self.store.record_probe(name, summary, now)
             healthy, debounce, recovery, reason = endpoint_policy(summary, name)
             self.store.observe(name, healthy, now, debounce=debounce, recovery=recovery, reason=reason)
-        report = self.store.get('handset')
-        if report:
-            healthy, reason = handset_condition(report, now)
-            self.store.observe('handset', healthy, now, reason=reason)
+        self.observe_handset(now)
         try:
             if manager and observation['pbx'] and observation['iphone']['reachable']:
                 with self.store.lock:
