@@ -32,12 +32,12 @@ function systemState(kind, title, description) {
 function render(s) {
   el('request-error').hidden=true;
   const maintenance=s.maintenance || {enabled:false,start:'03:00',end:'03:15',active:false};
-  text('maintenance-summary',maintenance.enabled?(maintenance.active?'维护进行中 · ':'每天 ')+maintenance.start+'–'+maintenance.end+' · 北京时间':'未启用');
+  const windows=maintenance.windows || [{start:maintenance.start,end:maintenance.end}];
+  text('maintenance-summary',maintenance.enabled?(maintenance.active?'维护进行中 · ':'每天 ')+windows.map(w=>w.start+'–'+w.end).join('、')+' · 北京时间':'未启用');
   el('maintenance-notice').hidden=!maintenance.active;
   if (!maintenanceDirty) {
     el('maintenance-enabled').checked=maintenance.enabled;
-    el('maintenance-start').value=maintenance.start;
-    el('maintenance-end').value=maintenance.end;
+    renderWindows(windows);
   }
   const checked=s.monitor_fresh, pbx=checked && s.pbx, g=s.gateway, i=s.iphone;
   const h=s.handset_fresh ? s.handset : null;
@@ -111,10 +111,32 @@ el('maintenance-form').addEventListener('input',()=>{maintenanceDirty=true;text(
 el('maintenance-form').addEventListener('submit',async event=>{
   event.preventDefault();const button=event.submitter;button.disabled=true;
   try {
-    await api('maintenance',{enabled:el('maintenance-enabled').checked,start:el('maintenance-start').value,end:el('maintenance-end').value});
+    await api('maintenance',{enabled:el('maintenance-enabled').checked,windows:readWindows()});
     maintenanceDirty=false;text('maintenance-result','已保存。下一次状态检查起生效。');await refresh();
   } catch(error) {text('maintenance-result',error.message);}
   finally {button.disabled=false;}
 });
 document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh();});
 navigate(); refresh();
+
+function readWindows() {
+  return Array.from(el('maintenance-windows').children).map(row=>({start:row.querySelector('[data-start]').value,end:row.querySelector('[data-end]').value}));
+}
+function renderWindows(windows) {
+  el('maintenance-windows').replaceChildren();
+  windows.forEach((w,index)=>{
+    const row=document.createElement('div');row.className='group rows maintenance-fields';
+    for (const key of ['start','end']) {
+      const label=document.createElement('label');label.className='setting-row';
+      const span=document.createElement('span');span.textContent='时段 '+(index+1)+' · '+(key==='start'?'开始':'结束');
+      const input=document.createElement('input');input.type='time';input.required=true;input.value=w[key];input.dataset[key]='';
+      if(index===0) input.id='maintenance-'+key;
+      label.append(span,input);row.append(label);
+    }
+    const remove=document.createElement('button');remove.type='button';remove.textContent='删除时段 '+(index+1);remove.disabled=windows.length===1;
+    remove.addEventListener('click',()=>{const current=readWindows();current.splice(index,1);renderWindows(current);maintenanceDirty=true;text('maintenance-result','尚未保存');});
+    row.append(remove);el('maintenance-windows').append(row);
+  });
+  el('maintenance-add').disabled=windows.length>=8;
+}
+el('maintenance-add').addEventListener('click',()=>{const windows=readWindows();if(windows.length>=8)return;windows.push({start:'15:00',end:'15:30'});renderWindows(windows);maintenanceDirty=true;text('maintenance-result','尚未保存');});

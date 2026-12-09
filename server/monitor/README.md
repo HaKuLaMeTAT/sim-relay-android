@@ -173,7 +173,7 @@ Acrobits notification. An account registration test is not an audio call test.
 
 ## Planned router maintenance
 
-The private web settings page can enable one daily window, using `Asia/Shanghai`
+The private web settings page can enable daily windows, using `Asia/Shanghai`
 (UTC+8) regardless of the browser/server timezone. The initial suggested times
 are 03:00–03:15, but new installations default to disabled. A window can cross
 midnight and must last 1–120 minutes. Settings persist in SQLite and the write API
@@ -188,3 +188,5 @@ orphan recovery. If a confirmed outage persists beyond the window (or the rule i
 disabled), the next confirmed observation enqueues one alert. A monitor restart
 preserves this distinction. Normal confirmation delays still apply to a failure
 that begins just before the window ends. Maintenance does not reboot any device.
+
+Planned maintenance supports up to 8 daily windows, each 1–120 minutes in Asia/Shanghai. Add/remove windows in settings; overlapping windows form a union. Existing single-window settings remain valid.

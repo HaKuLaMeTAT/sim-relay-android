@@ -237,3 +237,5 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 本程序遵循 GNU 通用公共许可证第 2 版，或由你选择的任何更新版本（GPL-2.0-or-later），
 详见 [LICENSE](LICENSE)。保留原项目的特别例外：允许与采用 Apache License 2.0 的
 库链接，前提是其余代码遵守 GPL。英文法律声明见 [English README](README.md#license)。
+
+计划维护支持最多 8 个每日时段，每段 1–120 分钟，使用北京时间；可添加、删除，重叠时段按并集生效。旧单时段配置继续有效。

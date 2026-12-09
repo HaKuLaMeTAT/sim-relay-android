@@ -272,3 +272,5 @@ Foundation; either version 2 of the License, or (at your option) any later versi
 See [LICENSE](LICENSE). As a special exception, linking with any library licensed
 under the Apache License, Version 2.0 is permitted, provided all other code
 complies with the GPL.
+
+Planned maintenance supports up to 8 daily windows, each 1–120 minutes in Asia/Shanghai. Add/remove windows in settings; overlapping windows form a union. Existing single-window settings remain valid.

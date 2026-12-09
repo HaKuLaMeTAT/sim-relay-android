@@ -70,10 +70,10 @@
         <form id="maintenance-form">
           <div class="group rows maintenance-fields">
             <label class="setting-row" for="maintenance-enabled"><span>启用计划维护</span><input id="maintenance-enabled" type="checkbox" role="switch"></label>
-            <label class="setting-row" for="maintenance-start"><span>开始时间</span><input id="maintenance-start" type="time" value="03:00" required></label>
-            <label class="setting-row" for="maintenance-end"><span>结束时间</span><input id="maintenance-end" type="time" value="03:15" required></label>
           </div>
-          <p class="footnote">使用北京时间（UTC+8），不随 iPhone 所在时区变化。可跨午夜，单次最长 2 小时。</p>
+          <div id="maintenance-windows"></div>
+          <button type="button" id="maintenance-add">＋ 添加时段</button>
+          <p class="footnote">使用北京时间（UTC+8），不随 iPhone 所在时区变化。最多 8 个时段，可跨午夜，每段最长 2 小时；重叠时段合并生效。</p>
           <button class="primary save-settings" type="submit">保存设置</button>
           <p id="maintenance-result" class="footnote" role="status"></p>
         </form>

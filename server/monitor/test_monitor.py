@@ -13,6 +13,14 @@ from monitor import Monitor, Handler, Store, contact_summary, endpoint_policy, h
 
 
 class StateTests(unittest.TestCase):
+    def test_multiple_maintenance_windows(self):
+        config = validate_maintenance(dict(enabled=True, windows=[dict(start='03:00',end='03:15'),dict(start='15:00',end='15:30'),dict(start='23:50',end='00:10')]))
+        for clock, expected in [('03:05',True),('15:15',True),('15:30',False),('12:00',False),('00:05',True)]:
+            self.assertEqual(expected, maintenance_active(config,datetime.fromisoformat('2026-12-09T'+clock+'+08:00').timestamp()))
+        for windows in [[],[{}],None,[dict(start='03:00',end='03:15')]*9]:
+            with self.assertRaises(ValueError):
+                validate_maintenance(dict(enabled=True,windows=windows))
+
     def test_maintenance_uses_beijing_time_and_handles_midnight(self):
         config = validate_maintenance(dict(enabled=True, start='03:00', end='03:15'))
         for clock, active in [('02:59:59', False), ('03:00:00', True), ('03:14:59', True), ('03:15:00', False)]:

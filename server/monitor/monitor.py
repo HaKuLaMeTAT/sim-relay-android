@@ -25,8 +25,21 @@ MAINTENANCE_TIMEZONE = 'Asia/Shanghai'
 
 
 def validate_maintenance(data):
+    if not isinstance(data, dict):
+        raise ValueError('维护设置格式无效')
     if type(data.get('enabled')) is not bool:
         raise ValueError('请选择是否启用计划维护')
+    if 'windows' in data:
+        windows = data['windows']
+        if not isinstance(windows, list) or not 1 <= len(windows) <= 8:
+            raise ValueError('请设置 1 至 8 个维护时段')
+        cleaned = []
+        for window in windows:
+            if not isinstance(window, dict):
+                raise ValueError('维护时段格式无效')
+            checked = validate_maintenance(dict(enabled=True, start=window.get('start'), end=window.get('end')))
+            cleaned.append(dict(start=checked['start'], end=checked['end']))
+        return dict(enabled=data['enabled'], windows=cleaned)
     for key in ('start', 'end'):
         value = data.get(key)
         if not isinstance(value, str) or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', value):
@@ -40,6 +53,8 @@ def validate_maintenance(data):
 def maintenance_active(config, now):
     if not config['enabled']:
         return False
+    if 'windows' in config:
+        return any(maintenance_active(dict(enabled=True, **window), now) for window in config['windows'])
     local = datetime.fromtimestamp(now, ZoneInfo(MAINTENANCE_TIMEZONE))
     minute = local.hour * 60 + local.minute
     start, end = [int(config[k][:2]) * 60 + int(config[k][3:]) for k in ('start', 'end')]
