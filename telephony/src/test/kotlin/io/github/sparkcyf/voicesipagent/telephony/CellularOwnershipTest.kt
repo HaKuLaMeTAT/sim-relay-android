@@ -89,6 +89,32 @@ class CellularOwnershipTest {
         call = makeCall(Call.STATE_RINGING)
     }
 
+    @Test fun lostRemovalRequiresRepeatedIdleAndNeverHangsUp() {
+        endpoint.setReadiness(false, "starting")
+        endpoint.onCallAdded(service, call)
+        fun checkIdle(idle: Boolean) { endpoint.checkStaleRinging(idle); drainMain() }
+        checkIdle(true)
+        checkIdle(false)
+        checkIdle(true)
+        assertTrue(endpoint.hasCalls)
+        doReturn(true).`when`(telecom).isInCall
+        checkIdle(true)
+        assertTrue(endpoint.hasCalls)
+        doReturn(false).`when`(telecom).isInCall
+        checkIdle(true)
+        assertTrue(endpoint.hasCalls)
+        checkIdle(true)
+        assertFalse(endpoint.hasCalls)
+        verify(call, never()).disconnect()
+    }
+
+    @Test fun staleRecoveryPreservesGatewayOwnedRing() {
+        endpoint.onCallAdded(service, call)
+        repeat(2) { endpoint.checkStaleRinging(true); drainMain() }
+        assertTrue(endpoint.hasCalls)
+        verify(call, never()).disconnect()
+    }
+
     @After fun teardown() {
         endpoint.close()
         drainMain()

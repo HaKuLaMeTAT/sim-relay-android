@@ -207,6 +207,7 @@ class CellularEndpoint(
             override fun onStateChanged(call: Call, state: Int) { reconcileCalls(); reportCalls() }
             override fun onDetailsChanged(call: Call, details: Call.Details) { reconcileCalls(); reportCalls() }
         }
+        idleRing = null
         observed[call] = watcher
         call.registerCallback(watcher, main)
         hasCalls = true
@@ -332,7 +333,28 @@ class CellularEndpoint(
             android.telecom.PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION) == true }.getOrDefault(false)
     }
 
+    private var idleRing: Call? = null
+
+    /** Recover a lost removal callback without controlling the underlying call. */
+    fun checkStaleRinging(systemIdle: Boolean) {
+        main.post {
+            val previous = idleRing
+            idleRing = null
+            if (closed || !systemIdle || legs.isNotEmpty() || pending.isNotEmpty()) return@post
+            val ring = observed.keys.singleOrNull() ?: return@post
+            if (ring.telecomState != Call.STATE_RINGING ||
+                runCatching { telecom.isInCall }.getOrNull() != false) return@post
+            if (previous !== ring) {
+                idleRing = ring
+                return@post
+            }
+            log("discarding stale unowned ringing callback after two idle checks")
+            clearCalls("Telecom idle")
+        }
+    }
+
     private fun clearCalls(reason: String) {
+        idleRing = null
         (legs.values + pending.map { it.leg }).distinct().forEach {
             runCatching { it.onServiceLost(reason) }.onFailure { log("call cleanup failed: ${it.javaClass.simpleName}") }
         }

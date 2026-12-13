@@ -314,8 +314,9 @@ class GatewayRuntime private constructor(context: Context) {
                 }
             }
         }
-        configureCallAccess()
         _health.update { it.copy(takeover = settings.takeover) }
+        // Telecom may cold-start us during a ring. Preserve the existing binding until promotion.
+        if (settings.takeover) refreshRoleState() else configureCallAccess()
         updateReadiness()
         if (!_health.value.takeover) shizuku.stop()
     }
@@ -449,6 +450,13 @@ class GatewayRuntime private constructor(context: Context) {
         if (healthCheck == null) return
         flushSms()
         refreshRoleState()
+        if (cellular.hasCalls && setupPending && bridge?.session == null &&
+            _health.value.session == null && !callAudioStatus.value.active) {
+            val idle = runCatching {
+                shizuku.service?.let { DialerRoleResult.fromBundle(it.dialerState()).state?.inCall == false }
+            }.getOrNull() == true
+            cellular.checkStaleRinging(idle)
+        }
         val svc = shizuku.service ?: return updateReadiness()
         try {
             val b = svc.health(app.packageName)
