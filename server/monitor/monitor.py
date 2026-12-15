@@ -176,6 +176,10 @@ def handset_condition(report, now):
     if report['shizuku'] != 'CONNECTED':
         problems.append('Shizuku 未连接')
     # This legacy field includes SIP readiness, not just cellular/SIM health.
+    if report.get('audio_ready') is False:
+        problems.append('通话音频未就绪')
+    if report.get('sim_count') == 0:
+        problems.append('未检测到可用 SIM 卡')
     if not report['cellular_ready'] and report['sip_ready']:
         problems.append('通话网关未就绪，请检查权限及音频准备状态')
     if not report['takeover']:
@@ -255,7 +259,8 @@ class Store:
             confirmed = now - state['since'] >= (recovery if healthy else debounce)
             if state['stable'] != healthy and confirmed:
                 state['stable'] = healthy
-                event_reason = reason + ('（计划维护期间，仅记录。）' if not notify else '')
+                event_reason = reason + (('（由 SIP 链路统一通知。）' if name == 'handset'
+                                         else '（计划维护期间，仅记录。）') if not notify else '')
                 self.db.execute('INSERT INTO events(at,name,healthy,reason) VALUES(?,?,?,?)', (now, name, healthy, event_reason))
             # Evaluate on every confirmed poll so an outage that outlasts a
             # maintenance window is reported, including after a monitor restart.
@@ -324,8 +329,9 @@ class Monitor:
         sip_only = (healthy is False and not report['sip_ready'] and report['shizuku'] == 'CONNECTED'
                     and report['takeover'] and report.get('audio_ready') is True
                     and report.get('sim_count', 0) > 0)
-        notify = not (self.maintenance(now)['active'] and sip_only)
-        self.store.observe('handset', healthy, now, reason=reason, notify=notify)
+        # Only the endpoint watcher pages for SIP. Keep the raw phone event
+        # for diagnosis, without opening a second notification lifecycle.
+        self.store.observe('handset', healthy, now, reason=reason, notify=not sip_only)
         reporting = now - report['received_at'] < TELEMETRY_ALERT_SECONDS
         reason = ('已重新收到手机详细状态上报。' if reporting else
                   '手机详细状态持续 90 分钟未上报，请检查上报任务或网络；SIP 连接由服务器独立监测，这不等于电话网关已停止。')

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Build
 import android.os.SystemClock
@@ -771,9 +772,11 @@ class GatewayRuntime private constructor(context: Context) {
 
     private fun sipStatus(endpoint: CallEndpoint, status: EndpointStatus) = worker.execute {
         if (sip !== endpoint) return@execute
+        val changed = _health.value.sip.ready != status.ready
         _health.update { it.copy(sip = status) }
         if (status.ready) flushSms()
         updateReadiness()
+        monitor.sipChanged(status.ready, status.detail, changed)
     }
 
     // ------------------------------------------------------------ SIP
@@ -921,12 +924,32 @@ class GatewayRuntime private constructor(context: Context) {
         val cm = app.getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {
             private var lastAddrs: String? = null
+            private var lastPath = -1L
+            override fun onLost(network: Network) {
+                if (networkCallback !== this) return
+                lastPath = -1L
+                monitor.event("network_lost")
+            }
+            override fun onAvailable(network: Network) {
+                if (networkCallback === this) monitor.event("network_available")
+            }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (networkCallback !== this) return
+                val path = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1L
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 2L
+                    else -> 0L
+                } + if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 4L else 0L
+                if (path != lastPath) monitor.event("network_path", path)
+                lastPath = path
+            }
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
                 if (networkCallback !== this) return
                 val addrs = lp.linkAddresses.joinToString { it.address.hostAddress.orEmpty() }
                 if (addrs != lastAddrs) {
                     if (lastAddrs != null) {
                         AppLog.i("network addresses changed; re-registering")
+                        monitor.event("address_changed")
                         worker.execute {
                             if (networkCallback === this && _health.value.takeover) refreshSipRegistration()
                         }

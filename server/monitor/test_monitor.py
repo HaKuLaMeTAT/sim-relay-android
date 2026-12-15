@@ -82,6 +82,24 @@ class StateTests(unittest.TestCase):
             self.assertIn('Shizuku', monitor.store.db.execute('SELECT body FROM outbox').fetchone()[0])
             monitor.store.db.close()
 
+    def test_single_sip_notification_pair_with_delayed_phone_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            monitor = Monitor(dict(database=str(Path(directory) / 'status.db')))
+            store = monitor.store
+            for at in range(0, 540, 15):
+                ready = at >= 465
+                store.set('handset', dict(received_at=at, shizuku='CONNECTED', takeover=True,
+                    cellular_ready=ready, sip_ready=ready, audio_ready=True, sim_count=1))
+                monitor.observe_handset(at)
+                state = 'missing' if 30 <= at < 180 else 'reachable'
+                ok, delay, recovery, reason = endpoint_policy(dict(probe_state=state), 'gateway')
+                store.observe('gateway', ok, at, delay, recovery, reason)
+            rows = store.db.execute('SELECT at,body FROM outbox ORDER BY id').fetchall()
+            self.assertEqual([120, 240], [r[0] for r in rows])
+            self.assertTrue(all('华为 SIP 链路' in r[1] for r in rows))
+            self.assertEqual(4, store.db.execute('SELECT count(*) FROM events').fetchone()[0])
+            store.db.close()
+
     def test_push_registration_is_not_handset_direct_registration(self):
         contacts = [dict(Endpoint='iphone', Status='Reachable', UserAgent='Acrobits SIPIS', RoundtripUsec='74000')]
         result = contact_summary(contacts, 'iphone')

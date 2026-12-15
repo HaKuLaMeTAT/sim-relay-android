@@ -166,7 +166,7 @@ it does not measure isolation.
 ## Build from source
 
 Use the maintained `mate40-audio-compat` branch. The tested fork build is
-`0.4.3-mate40-dev-monitor2`, package `io.github.sparkcyf.voicesipagent.fork`.
+`0.4.4-mate40-dev-diagnostics`, package `io.github.sparkcyf.voicesipagent.fork`.
 The repository rename does not change the Android application ID.
 
 Requirements: JDK 21, Android SDK platform 37, NDK r28c (`28.2.13676358`), and
@@ -219,8 +219,18 @@ light/dark appearance and separate pages:
   visible, and confirmed outages that persist after it ends are reported.
   Shizuku and other independent faults remain monitored. Disabled by default.
 
-When relevant state is unchanged, Android reports every **30 minutes**; state
-changes trigger an earlier report on the next check. Reports become stale after
+Android reports every **30 minutes** when unchanged. SIP readiness transitions
+queue an immediate HTTPS attempt. Other changes and retries use the existing
+periodic check. Sleep or network failures can delay delivery. The server SIP
+probe owns notifications for SIP-only outages. The dashboard retains both
+observations. Independent phone faults still alert separately.
+
+With monitoring enabled, a private local SQLite journal in
+`no_backup/relay-events.db` keeps about seven days of SIP codes, failure
+categories, reconnect times, network changes, screen/idle state, cumulative
+suspend time between events and report outcomes. Pruning runs hourly while
+active and at startup. The journal is never uploaded and excludes raw errors,
+addresses, numbers, message bodies and credentials. Reports become stale after
 **45 minutes**. Server-side SIP checks remain independent, so a longer handset
 report interval does not slow SIP monitoring. Stale detail is unknown, not a gateway failure. Only a report gap of **90 minutes**
 triggers a separate telemetry alert; fresh reports of runtime failures still use

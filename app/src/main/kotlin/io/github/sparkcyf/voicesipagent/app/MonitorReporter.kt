@@ -17,7 +17,8 @@ class MonitorReporter(private val app: Context, private val runtime: GatewayRunt
     private val executor = ScheduledThreadPoolExecutor(1) { task ->
         Thread(task, "gateway-monitor").apply { isDaemon = true }
     }.apply { setKeepAliveTime(1, TimeUnit.SECONDS); allowCoreThreadTimeOut(true) }
-    private var started = false
+    @Volatile private var started = false
+    private val journal = RelayDiagnostics(app, executor)
     private var lastSent = 0L
     private var lastState = ""
 
@@ -25,7 +26,25 @@ class MonitorReporter(private val app: Context, private val runtime: GatewayRunt
         if (started || !prefs.getBoolean("enabled", false)) return
         started = true
         // No wake lock, alarm or forced wake-up. Stale reports are visible on the server.
+        runCatching { journal.start() }
         executor.scheduleWithFixedDelay({ tick() }, 5, 30, TimeUnit.SECONDS)
+    }
+
+    fun event(label: String, value: Long = 0) {
+        if (started && prefs.getBoolean("enabled", false)) journal.record(label, value)
+    }
+
+    fun sipChanged(ready: Boolean, detail: String, changed: Boolean) {
+        if (!started) return
+        val code = Regex("^register failed: ([0-9]{1,3})\\b").find(detail)
+            ?.groupValues?.get(1)?.toLongOrNull()
+        if (changed || code != null) {
+            event(if (ready) "sip_up" else "sip_down", code ?: 0)
+            if (!ready) event(failureCategory(detail))
+        }
+        // Run after readiness is recomputed. The normal signature check also
+        // coalesces queued callbacks and periodic reports.
+        if (changed) executor.execute { tick() }
     }
 
     fun configure(url: String, token: String, enabled: Boolean) {
@@ -38,6 +57,7 @@ class MonitorReporter(private val app: Context, private val runtime: GatewayRunt
     fun status() = "monitor_enabled=${prefs.getBoolean("enabled", false)}"
 
     private fun tick() {
+        runCatching { journal.prune() }
         if (!prefs.getBoolean("enabled", false)) return
         try {
             val health = runtime.health.value
@@ -79,18 +99,38 @@ class MonitorReporter(private val app: Context, private val runtime: GatewayRunt
                 val bytes = state.toString().toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
-                if (connection.responseCode in 200..299) {
+                val status = connection.responseCode
+                if (status in 200..299) {
                     connection.inputStream.close()
                     lastSent = now
                     lastState = signature
-                }
+                    event("report_ok", if (health.sip.ready) 1 else 0)
+                } else event("report_http", status.toLong())
             } finally { connection.disconnect() }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            event(when (e) {
+                is java.net.SocketTimeoutException -> "report_timeout"
+                is java.net.UnknownHostException -> "report_dns"
+                is javax.net.ssl.SSLException -> "report_tls"
+                else -> "report_failed"
+            })
             // Retry on the next scheduled tick; never log token-bearing connection exceptions.
         }
     }
 
     companion object {
+        internal fun failureCategory(detail: String): String {
+            val reason = detail.lowercase()
+            return when {
+                "timeout" in reason || "timed out" in reason -> "sip_timeout"
+                "tls" in reason || "certificate" in reason -> "sip_tls"
+                "dns" in reason || "resolve" in reason -> "sip_dns"
+                "transport" in reason || "connection" in reason -> "sip_transport"
+                "forbidden" in reason || "unauthorized" in reason -> "sip_auth"
+                else -> "sip_other"
+            }
+        }
+
         fun validate(url: String, token: String, enabled: Boolean) {
             if (!enabled && url.isEmpty() && token.isEmpty()) return
             val uri = runCatching { URI(url) }.getOrNull()
