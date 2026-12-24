@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class PjsipEndpoint(
     val config: PjsipConfig,
     internal val log: PjsipLog = PjsipLog.Silent,
+    private val registrationEvent: (PjsipEndpoint, Int?) -> Unit = { _, _ -> },
 ) : CallEndpoint {
     override val name: String = "sip"
 
@@ -228,6 +229,32 @@ class PjsipEndpoint(
         if (!stopped && PjsuaLib.running) PjsuaLib.handleIpChange()
     }
 
+    /** Recheck the account on its owner thread before disturbing a live transport. */
+    fun retryRegistration(resetTls: Boolean, result: (Int) -> Unit) {
+        if (!PjsuaLib.tryPost {
+            val acc = account
+            if (stopped || workerFailed.get() || status.ready || acc == null ||
+                calls.isNotEmpty() || messages.isNotEmpty()) {
+                result(0)
+                return@tryPost
+            }
+            try {
+                if (resetTls && config.transport == SipTransport.TLS) {
+                    val change = IpChangeParam()
+                    try {
+                        change.shutdownTransport = true
+                        PjsuaLib.ep.handleIpChange(change)
+                    } finally { change.delete() }
+                } else {
+                    acc.setRegistration(true)
+                }
+                result(1)
+            } catch (_: Exception) {
+                result(-1)
+            }
+        }) result(-1)
+    }
+
     private fun createAccount() {
         if (config.transport != SipTransport.TLS && config.srtp != SrtpPolicy.OFF) {
             log.info("SRTP ${config.srtp.id} ignored: needs TLS signalling, using plain RTP")
@@ -328,6 +355,7 @@ class PjsipEndpoint(
                 "refresh margin: pjsip renews every 5 s; raise the PBX's maximum expiration")
         }
         setStatus(s)
+        registrationEvent(this, code)
     }
 
     private fun onIncoming(acc: GwAccount, prm: OnIncomingCallParam) {
@@ -398,6 +426,9 @@ class PjsipEndpoint(
     }
 
     internal inner class GwAccount : Account() {
+        override fun onRegStarted(prm: OnRegStartedParam) {
+            if (prm.renew && !stopped) registrationEvent(this@PjsipEndpoint, null)
+        }
         override fun onInstantMessageStatus(prm: OnInstantMessageStatusParam) {
             if (prm.code >= 200 || prm.code == 0) finishMessage(prm.userData, prm.code)
         }

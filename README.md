@@ -166,7 +166,7 @@ it does not measure isolation.
 ## Build from source
 
 Use the maintained `mate40-audio-compat` branch. The tested fork build is
-`0.4.4-mate40-dev-diagnostics`, package `io.github.sparkcyf.voicesipagent.fork`.
+`0.4.5-mate40-dev-reconnect`, package `io.github.sparkcyf.voicesipagent.fork`.
 The repository rename does not change the Android application ID.
 
 Requirements: JDK 21, Android SDK platform 37, NDK r28c (`28.2.13676358`), and
@@ -224,6 +224,14 @@ queue an immediate HTTPS attempt. Other changes and retries use the existing
 periodic check. Sleep or network failures can delay delivery. The server SIP
 probe owns notifications for SIP-only outages. The dashboard retains both
 observations. Independent phone faults still alert separately.
+
+For transient PJSIP registration failures, the gateway attempts a fresh
+registration and can rebuild a stalled TLS connection when idle. The first
+CPU wake window is capped at 48 seconds and rate-limited to once per two
+minutes. A single inexact wake alarm backs off from 2 to 5, 10 and 15 minutes
+with up to 15 seconds of CPU time per attempt. Android can defer these alarms.
+Recovery or shutdown cancels the alarm and releases the lock. This works only
+while the gateway is running. No periodic wake alarm is added during normal use.
 
 With monitoring enabled, a private local SQLite journal in
 `no_backup/relay-events.db` keeps about seven days of SIP codes, failure

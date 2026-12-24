@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.sparkcyf.voicesipagent"
         minSdk = 30
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.4.4"
+        versionCode = 15
+        versionName = "0.4.5"
         // Filter all transitive JNI libraries as well as PJSIP's own module outputs.
         ndk {
             //abiFilters += listOf("arm64-v8a", "x86_64")
@@ -39,7 +39,7 @@ android {
         debug {
             // Keep fork test builds separate from upstream and diagnostic APKs.
             applicationIdSuffix = ".fork"
-            versionNameSuffix = "-mate40-dev-diagnostics"
+            versionNameSuffix = "-mate40-dev-reconnect"
         }
         release {
             signingConfig = releaseSigning

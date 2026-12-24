@@ -184,6 +184,16 @@ class GatewayRuntime private constructor(context: Context) {
     })
     val health: StateFlow<HealthState> = _health
     private val monitor by lazy { MonitorReporter(app, this) }
+    private val recovery by lazy {
+        SipRecovery(app, worker, { ep ->
+            sip === ep && gatewayEnabled && sipHeld == null && !hasActiveWork() &&
+                !callAudioStatus.value.active && !smsBusy
+        }, monitor::event)
+    }
+
+    internal fun retryAlarm(due: Long, done: () -> Unit) = worker.execute {
+        try { recovery.alarm(due) } finally { done() }
+    }
 
     fun configureMonitor(url: String, token: String, enabled: Boolean) = worker.execute {
         monitor.configure(url, token, enabled)
@@ -847,6 +857,11 @@ class GatewayRuntime private constructor(context: Context) {
                         localPort = s.localSipPort,
                     ),
                     pjLog,
+                    registrationEvent = { source, code ->
+                        worker.execute {
+                            if (sip === source && gatewayEnabled) recovery.registration(source, code)
+                        }
+                    },
                 ).also { pj ->
                     pj.addStatusListener { ep, st -> sipStatus(ep, st) }
                 }
@@ -878,6 +893,7 @@ class GatewayRuntime private constructor(context: Context) {
     private fun tlsPolicy(s: GatewaySettings) = TlsPolicy(verifyServer = s.tlsVerify, caPem = s.tlsCa.ifEmpty { null })
 
     private fun stopSip(releaseLibrary: Boolean = false) {
+        recovery.cancel()
         val previous = sip
         sip = null
         // pjsip keeps TLS connections open after their listener closes and reuses them for new accounts,
@@ -1251,6 +1267,7 @@ class GatewayRuntime private constructor(context: Context) {
 
     companion object {
         @Volatile private var instance: GatewayRuntime? = null
+        internal fun runningInstance() = instance
 
         /** Outlasts brief Shizuku reconnects; shorter than a typical PBX qualify/failover window. */
         internal const val SIP_HOLD_GRACE_MS = 45_000L

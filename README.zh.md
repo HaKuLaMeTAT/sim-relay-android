@@ -147,7 +147,7 @@ Acrobits 来电方式选择 **Push Notifications／推送通知**，匹配 TLS�
 ## 从源码构建
 
 使用维护分支 `mate40-audio-compat`。本分支已测试的开发构建为
-`0.4.4-mate40-dev-diagnostics`，包名为 `io.github.sparkcyf.voicesipagent.fork`。
+`0.4.5-mate40-dev-reconnect`，包名为 `io.github.sparkcyf.voicesipagent.fork`。
 仓库改名不会改变 Android 应用 ID。
 
 需要 JDK 21、Android SDK platform 37、NDK r28c（`28.2.13676358`），以及用于原生库
@@ -200,6 +200,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 其他状态变化和失败重试沿用定期检查。系统休眠或网络异常仍可能导致延迟。
 仅由 SIP 引起的异常和恢复统一由服务器探测触发推送，网页保留两侧记录。
 Shizuku、音频、SIM 卡等独立故障仍单独通知。
+
+PJSIP 注册遇到临时错误时，网关会尝试立即重注册，必要时在空闲时重建 TLS 连接。
+首次保持 CPU 唤醒最多 48 秒，两分钟内最多一次。持续异常时，系统唤醒请求按
+2、5、10、15 分钟退避，每次最多保持 CPU 唤醒 15 秒。系统可能推迟执行。
+恢复或停止网关后会取消唤醒请求并释放锁。正常待机不增加周期唤醒，进程被停止后无法靠此机制自启。
 
 开启监控后，手机在应用私有目录 `no_backup/relay-events.db` 保留约七天的诊断记录，
 包括注册错误码和类别、重连耗时、网络变化、屏幕和空闲状态、事件之间的累计休眠时长及上报结果。
