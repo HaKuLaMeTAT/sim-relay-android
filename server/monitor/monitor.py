@@ -10,7 +10,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
 import secrets
-import socket
+from relay_route import Ami, select_uri
 import sqlite3
 import threading
 import time
@@ -63,61 +63,6 @@ def maintenance_active(config, now):
 
 def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
-
-
-class Ami:
-    def __init__(self, config):
-        self.sock = socket.create_connection(('127.0.0.1', config['ami_port']), timeout=5)
-        self.file = self.sock.makefile('rb')
-        self.file.readline()
-        try:
-            self.action('Login', Username=config['ami_user'], Secret=config['ami_secret'], Events='off')
-        except Exception:
-            self.close()
-            raise
-
-    def frame(self):
-        result = {}
-        total = 0
-        while True:
-            raw = self.file.readline(16385)
-            total += len(raw)
-            if not raw or total > 65536:
-                raise ConnectionError('Invalid AMI frame')
-            line = raw.decode(errors='replace').strip('\r\n')
-            if not line:
-                if result:
-                    return result
-                continue
-            if ': ' in line:
-                key, value = line.split(': ', 1)
-                result[key] = value
-
-    def action(self, action, complete=None, **fields):
-        aid = secrets.token_hex(8)
-        fields = dict(Action=action, ActionID=aid, **fields)
-        if any('\r' in str(v) or '\n' in str(v) for v in fields.values()):
-            raise ValueError('Invalid AMI value')
-        self.sock.sendall(('\r\n'.join(f'{k}: {v}' for k, v in fields.items()) + '\r\n\r\n').encode())
-        events = []
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline:
-            frame = self.frame()
-            if frame.get('ActionID') != aid:
-                continue
-            if frame.get('Response') == 'Error':
-                raise ConnectionError('AMI action rejected')
-            if frame.get('Response') == 'Success' and not complete:
-                return frame
-            if frame.get('Event') == complete:
-                return events
-            if 'Event' in frame:
-                events.append(frame)
-        raise TimeoutError('AMI action timed out')
-
-    def close(self):
-        self.file.close()
-        self.sock.close()
 
 
 def contact_summary(contacts, endpoint, now=None):
@@ -363,10 +308,13 @@ class Monitor:
             if manager and observation['pbx'] and observation['iphone']['reachable']:
                 with self.store.lock:
                     rows = self.store.db.execute('SELECT id,body FROM outbox WHERE submitted IS NULL AND retry<=? AND at>? ORDER BY id LIMIT 5', (now, now - 86400)).fetchall()
+                uri = select_uri(contacts, self.config['destination'])
                 for row in rows:
+                    if not uri:
+                        break
                     with self.store.lock, self.store.db:
                         self.store.db.execute('UPDATE outbox SET retry=? WHERE id=?', (now + 60, row['id']))
-                    manager.action('MessageSend', Destination='pjsip:' + self.config['destination'],
+                    manager.action('MessageSend', Destination='pjsip:' + self.config['destination'] + '/' + uri,
                         From='sip:SIM-Relay-Status@' + self.config['sip_domain'],
                         Base64Body=base64.b64encode(row['body'].encode()).decode())
                     with self.store.lock, self.store.db:

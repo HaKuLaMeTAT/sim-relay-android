@@ -39,7 +39,7 @@ iPhone 休眠时只有推送代注册在线属于正常情况。iPhone 断网、
 
 Install Python 3 and an HTTPS reverse proxy such as nginx. Run the service as the
 same unprivileged user that owns the private state directory. No pip dependencies
-or Node runtime are needed on the server. `monitor.py` and `static/` must be adjacent.
+or Node runtime are needed on the server. `monitor.py`, `relay_route.py` and `static/` must be adjacent.
 
 Create a mode-0640 configuration readable by the service user. Use a dedicated
 web passphrase and a separate random agent token, never the SIP account password:

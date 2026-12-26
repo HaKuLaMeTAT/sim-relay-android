@@ -250,6 +250,10 @@ remain visibly unknown. Notifications include the failure reason.
 No new wake locks or exact alarms are added. The page refreshes every 30 seconds
 while visible and pauses automatic refresh in the background.
 
+For Acrobits, the [dual registration setup](server/asterisk/README.md#acrobits-foreground-and-push-registrations)
+allows the app and SIPIS to coexist. Calls, inbound SMS and alerts select one
+reachable contact, preferring the app while it is registered and reachable.
+
 The optional [private status dashboard](server/monitor/README.md) combines
 server-side SIP checks with independent Android HTTPS reports. SIPIS registration
 is labeled separately from direct client registration; neither proves that the

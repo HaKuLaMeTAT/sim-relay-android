@@ -88,18 +88,26 @@ class Manager:
         self.file.close(); self.sock.close()
 
 def dispatch(config, db):
-    contacts = subprocess.run(['/usr/sbin/asterisk','-C',config['asterisk_config'],'-rx','pjsip show contacts'],capture_output=True,text=True,timeout=5)
-    if not re.search(r'Contact:\s+'+re.escape(config['destination'])+r'/sips?:', contacts.stdout):
-        return  # retain while the client is unregistered
     rows = db.execute('SELECT id,sender,body,attempts FROM sms WHERE state="pending" AND next<=? ORDER BY received LIMIT 10',(time.time(),)).fetchall()
     if not rows:
         return
+    destination = config['destination']
+    if config.get('route_config'):
+        from relay_route import lookup
+        uri = lookup(destination, config['route_config'])
+        if not uri:
+            return
+        destination += '/' + uri
+    else:
+        contacts = subprocess.run(['/usr/sbin/asterisk','-C',config['asterisk_config'],'-rx','pjsip show contacts'],capture_output=True,text=True,timeout=5)
+        if not re.search(r'Contact:\s+'+re.escape(config['destination'])+r'/sips?:', contacts.stdout):
+            return  # retain while the client is unregistered
     manager = Manager(config)
     try:
         for mid,sender,body,attempts in rows:
             with db:
                 db.execute('UPDATE sms SET attempts=attempts+1,next=? WHERE id=?',(time.time()+60,mid))
-            reply = manager.action({'Action':'MessageSend','Destination':'pjsip:'+config['destination'],
+            reply = manager.action({'Action':'MessageSend','Destination':'pjsip:'+destination,
                 'From':'sip:'+quote(sender,safe='+-._')+'@'+config['domain'],
                 'Base64Body':base64.b64encode(body.encode()).decode(), 'Variable':'X-VSA-SMS-ID='+mid})
             with db:

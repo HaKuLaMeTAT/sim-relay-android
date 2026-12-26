@@ -63,4 +63,18 @@ class QueueTests(unittest.TestCase):
             manager.return_value.action.assert_called_once()
         self.assertEqual(self.db.execute('SELECT state FROM sms').fetchone()[0],'submitted')
 
+    def test_explicit_route(self):
+        relay.enqueue(self.db,'b'*64,self.sender,self.body,'1')
+        config=dict(destination='iphone',domain='example.test',route_config='test')
+        route=Mock()
+        route.lookup.side_effect=[None,'sip:iphone@192.0.2.1;transport=TLS']
+        with patch.dict('sys.modules',relay_route=route), patch.object(relay,'Manager') as manager:
+            relay.dispatch(config,self.db)
+            manager.assert_not_called()
+            manager.return_value.action.return_value={'Response':'Success'}
+            relay.dispatch(config,self.db)
+            manager.return_value.action.assert_called_once()
+            self.assertEqual(manager.return_value.action.call_args.args[0]['Destination'],
+                             'pjsip:iphone/sip:iphone@192.0.2.1;transport=TLS')
+
 if __name__=='__main__': unittest.main()

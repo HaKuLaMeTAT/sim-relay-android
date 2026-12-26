@@ -73,3 +73,7 @@ separately. The Android adb control receiver accepts `sms-config --ez on true
 --es target sms` and `sms-test` (synthetic Chinese/newline message; never sends a
 carrier SMS). On Huawei supply `-a io.github.sparkcyf.voicesipagent.CONTROL` as
 well as the full receiver component. Existing voice routes remain unchanged.
+
+For concurrent phone and push registrations, follow the
+[shared routing setup](../asterisk/README.md#acrobits-foreground-and-push-registrations).
+Without `route_config` the worker keeps its standalone single-contact behavior.
